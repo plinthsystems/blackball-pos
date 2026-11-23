@@ -12,6 +12,7 @@ import { BookingCountdown } from "./booking-countdown";
 import { StartWalkInDialog } from "@/features/sessions/components/start-walk-in-dialog";
 import { EndSessionDialog } from "@/features/sessions/components/end-session-dialog";
 import { EditBillItemsDialog } from "@/features/sessions/components/edit-bill-items-dialog";
+import { SessionPauseButton } from "@/features/sessions/components/session-pause-button";
 import { LiveClock } from "./live-clock";
 
 const statusTone: Record<LiveTableStatus, "neutral" | "success" | "warning" | "danger" | "info"> = {
@@ -72,10 +73,15 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
       {session ? <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-lime-300 via-cyan-300 to-amber-300" /> : null}
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-black uppercase tracking-normal text-white">{table.number}</h2>
-          <p className={session ? "text-sm font-semibold text-lime-100/80" : "text-sm text-slate-400"}>{stationRateLabel}</p>
+          <h2 className="text-lg font-black tracking-normal text-white">{session?.customerName || table.number}</h2>
+          <p className={session ? "text-sm font-semibold text-lime-100/80" : "text-sm text-slate-400"}>
+            {session ? `${table.number} · ${stationRateLabel}` : stationRateLabel}
+          </p>
         </div>
-        <Badge tone={statusTone[table.status]}>{statusLabel[table.status]}</Badge>
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Badge tone={statusTone[table.status]}>{statusLabel[table.status]}</Badge>
+          {session?.status === "PAUSED" ? <Badge tone="neutral">Paused · not charging</Badge> : null}
+        </div>
       </div>
       {table.upcomingBooking ? (
         <BookingCountdown
@@ -91,10 +97,10 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
             <div className="flex items-start justify-between gap-3 rounded-material border border-lime-300/20 bg-white/[0.04] p-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-200/70">Playing now</p>
-                <p className="mt-1 break-words text-sm font-semibold text-white">{session.customerName ?? "Walk-in customer"}</p>
+                {!session.customerName ? <p className="mt-1 text-sm font-semibold text-white">Walk-in customer</p> : null}
                 <p className="text-xs text-slate-400">Staff {session.assignedStaffName ?? "Unassigned"}</p>
               </div>
-              <LiveClock initialSeconds={session.elapsedSeconds} variant="digital" />
+              <LiveClock initialSeconds={session.elapsedSeconds} variant="digital" isRunning={session.status === "ACTIVE"} />
             </div>
             <p className="text-xs text-slate-400">Started {formatClockTime(new Date(session.startedAt))}</p>
             <div className="rounded-material border border-slate-700 bg-slate-900/90 p-3">
@@ -107,7 +113,7 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-700/70 pt-2 text-xs text-slate-400">
                 <span>Table time <strong className="text-slate-200">{formatMoney(session.billSummary.tableAmount)}</strong></span>
-                    <span>Items <strong className="text-slate-200">{formatMoney(session.billSummary.itemSubtotal ?? session.billSummary.itemTotal)}</strong></span>
+                <span>Items <strong className="text-slate-200">{formatMoney(session.billSummary.itemSubtotal ?? session.billSummary.itemTotal)}</strong></span>
               </div>
               <button
                 type="button"
@@ -150,6 +156,7 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
         <div className="mt-4 flex flex-wrap gap-2">
           {session ? (
             <>
+              <SessionPauseButton sessionId={session.id} status={session.status} />
               <Button className="h-9 px-3" aria-label={`Add items for station ${table.number}`} onClick={() => { if (bill) onAddItems(bill.id, table.number); }}>
                 Add items
               </Button>

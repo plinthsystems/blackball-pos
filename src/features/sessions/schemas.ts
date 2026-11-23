@@ -17,6 +17,10 @@ export const extendSessionSchema = z.object({
   addedMinutes: z.union([z.literal(30), z.literal(60)])
 });
 
+export const sessionControlSchema = z.object({
+  sessionId: z.string().min(1)
+});
+
 export const endSessionSchema = z.object({
   sessionId: z.string().min(1),
   applyFoodDiscount: z.boolean().optional().default(false)

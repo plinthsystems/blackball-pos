@@ -22,6 +22,7 @@ import {
   endSessionSchema,
   extendSessionSchema,
   removeBillItemSchema,
+  sessionControlSchema,
   updateBillItemQuantitySchema,
   startCounterBillSchema,
   startWalkInSessionSchema,
@@ -56,10 +57,18 @@ export async function startWalkInSessionAction(input: unknown): Promise<ActionRe
     const context = await getCurrentEmployeeContext();
     requirePermission(context, "sessions.start");
     const parsed = startWalkInSessionSchema.parse(input);
-    const table = await prisma.clubTable.findFirst({
-      where: { id: parsed.tableId, businessId: context.businessId },
-      select: { gameType: true, pricingGroup: true }
-    });
+    const [table, existingCustomer] = await Promise.all([
+      prisma.clubTable.findFirst({
+        where: { id: parsed.tableId, businessId: context.businessId },
+        select: { gameType: true, pricingGroup: true }
+      }),
+      parsed.customerPhone
+        ? prisma.customer.findFirst({
+            where: { businessId: context.businessId, phone: parsed.customerPhone },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve(null)
+    ]);
     if (!table) {
       throw new DomainError("TABLE_NOT_AVAILABLE", "This table is not available for a new session.");
     }
@@ -82,12 +91,6 @@ export async function startWalkInSessionAction(input: unknown): Promise<ActionRe
 
     let customerId: string | null = null;
     if (parsed.customerName || parsed.customerPhone) {
-      const existingCustomer = parsed.customerPhone
-        ? await prisma.customer.findFirst({
-            where: { businessId: context.businessId, phone: parsed.customerPhone },
-            select: { id: true, name: true }
-          })
-        : null;
       if (existingCustomer) {
         customerId = existingCustomer.id;
         if (parsed.customerName && parsed.customerName !== existingCustomer.name) {
@@ -172,6 +175,42 @@ export async function extendSessionAction(input: unknown): Promise<ActionResult>
     await services().sessions.extendSession({ ...parsed, businessId: context.businessId, employeeId: context.employeeId, now: new Date() });
     revalidatePath("/live-tables");
     return { ok: true, message: "Session extended." };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function pauseSessionAction(input: unknown): Promise<ActionResult> {
+  try {
+    const context = await getCurrentEmployeeContext();
+    requirePermission(context, "sessions.pause");
+    const parsed = sessionControlSchema.parse(input);
+    await services().sessions.pauseSession({
+      businessId: context.businessId,
+      employeeId: context.employeeId,
+      sessionId: parsed.sessionId,
+      now: new Date()
+    });
+    revalidatePath("/live-tables");
+    return { ok: true, message: "Session paused. Table time and charges are stopped." };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function resumeSessionAction(input: unknown): Promise<ActionResult> {
+  try {
+    const context = await getCurrentEmployeeContext();
+    requirePermission(context, "sessions.resume");
+    const parsed = sessionControlSchema.parse(input);
+    await services().sessions.resumeSession({
+      businessId: context.businessId,
+      employeeId: context.employeeId,
+      sessionId: parsed.sessionId,
+      now: new Date()
+    });
+    revalidatePath("/live-tables");
+    return { ok: true, message: "Session resumed." };
   } catch (error) {
     return actionError(error);
   }

@@ -36,12 +36,15 @@ export function BillingTable({ records, expandedId, onToggle }: { records: Billi
       <div className="space-y-3">
         {records.map((record) => {
           const isExpanded = expandedId === record.id;
+          const billTitle = record.kind === "COUNTER"
+            ? record.label
+            : record.customerName ?? record.tableNumber ?? "Table session";
           return (
             <div key={record.id} className={`overflow-hidden rounded-xl border bg-slate-950/80 transition ${isExpanded ? "border-lime-300/40" : "border-slate-800 hover:border-slate-600"}`}>
               <button
                 type="button"
                 aria-expanded={isExpanded}
-                aria-label={`${isExpanded ? "Collapse" : "View"} receipt for ${record.tableNumber ?? "counter sale"}, ${formatDate(record.openedAt)}, ${formatMoney(record.totalAmount)}`}
+                aria-label={`${isExpanded ? "Collapse" : "View"} receipt for ${billTitle}, ${formatDate(record.openedAt)}, ${formatMoney(record.totalAmount)}`}
                 className="w-full p-4 text-left sm:p-5"
                 onClick={() => onToggle(record.id)}
               >
@@ -50,14 +53,14 @@ export function BillingTable({ records, expandedId, onToggle }: { records: Billi
                     <span className={`material-symbols-outlined mt-0.5 text-xl ${isExpanded ? "text-lime-300" : "text-slate-500"}`} aria-hidden="true">{isExpanded ? "expand_less" : "receipt_long"}</span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <p className="text-base font-bold text-white">{record.tableNumber ?? "Counter sale"}</p>
+                        <p className="text-base font-bold text-white">{billTitle}</p>
                         {record.kind === "SESSION" ? <span className="text-xs text-slate-500">{kindLabel[record.kind]}</span> : null}
                         <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${record.status === "OPEN" ? "bg-cyan-400/15 text-cyan-300" : record.status === "CANCELLED" ? "bg-slate-700 text-slate-300" : record.paymentStatus === "PAID" || !record.paymentStatus ? "bg-emerald-400/15 text-emerald-300" : record.paymentStatus === "PARTIAL" ? "bg-amber-400/15 text-amber-300" : "bg-rose-400/15 text-rose-300"}`}>
                           {record.status === "OPEN" ? "In progress" : record.status === "CANCELLED" ? "Cancelled" : record.paymentStatus === "PAID" || !record.paymentStatus ? "Paid" : record.paymentStatus === "PARTIAL" ? "Partially paid" : "Due"}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-slate-400">
-                        {formatDate(record.openedAt)}{record.sessionLabel ? ` · ${record.sessionLabel}` : ""}
+                        {formatDate(record.openedAt)}{record.tableNumber ? ` · ${record.tableNumber}` : ""}{record.sessionLabel ? ` · ${record.sessionLabel}` : ""}
                         {record.assignedStaffName ? ` · ${record.assignedStaffName}` : ""}
                       </p>
                     </div>

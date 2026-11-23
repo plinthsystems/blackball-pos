@@ -9,12 +9,25 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
     prisma.clubTable.findMany({
       where: { businessId, active: true },
       orderBy: [{ gameType: "asc" }, { number: "asc" }],
-      include: {
+      select: {
+        id: true,
+        number: true,
+        gameType: true,
+        status: true,
+        pricingGroup: true,
         sessions: {
           where: { status: { in: ["ACTIVE", "PAUSED"] } },
           orderBy: { startedAt: "desc" },
           take: 1,
-          include: {
+          select: {
+            id: true,
+            status: true,
+            startedAt: true,
+            plannedEndAt: true,
+            pausedAt: true,
+            ps5MemberCount: true,
+            hourlyRateSnapshot: true,
+            billableSecondsSnapshot: true,
             customer: { select: { name: true } },
             assignedEmployee: { select: { name: true } },
             pauses: { select: { pausedAt: true, resumedAt: true } },
@@ -22,7 +35,15 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
               where: { status: "OPEN" },
               orderBy: { openedAt: "desc" },
               take: 1,
-              include: { items: { orderBy: { createdAt: "asc" } } }
+              select: {
+                id: true,
+                label: true,
+                openedAt: true,
+                items: {
+                  orderBy: { createdAt: "asc" },
+                  select: { id: true, nameSnapshot: true, category: true, quantity: true, unitPriceAmount: true, lineTotalAmount: true }
+                }
+              }
             }
           }
         }
@@ -129,7 +150,15 @@ export async function getOpenCounterBills(businessId: string): Promise<CounterBi
   const bills = await prisma.bill.findMany({
     where: { businessId, kind: "COUNTER", status: "OPEN" },
     orderBy: { openedAt: "desc" },
-    include: { items: { orderBy: { createdAt: "asc" } } }
+    select: {
+      id: true,
+      label: true,
+      openedAt: true,
+      items: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, nameSnapshot: true, category: true, quantity: true, unitPriceAmount: true, lineTotalAmount: true }
+      }
+    }
   });
   return bills.map((bill) => mapOpenBill(bill, 0));
 }

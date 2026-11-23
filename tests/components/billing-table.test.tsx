@@ -33,7 +33,7 @@ describe("BillingTable", () => {
     },
     {
       id: "bill_2",
-      label: "Bill 2",
+      label: "Morning counter order",
       kind: "COUNTER",
       status: "CLOSED",
       tableNumber: null,
@@ -56,7 +56,7 @@ describe("BillingTable", () => {
   it("renders receipt-oriented billing labels", () => {
     render(<BillingTable records={mockRecords} expandedId={null} onToggle={() => {}} />);
 
-    expect(screen.getByText("Closed bills")).toBeInTheDocument();
+    expect(screen.getByText("Bills")).toBeInTheDocument();
     expect(screen.getAllByText("Table time").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Table charge").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Items").length).toBeGreaterThan(0);
@@ -68,8 +68,9 @@ describe("BillingTable", () => {
 
     // Check the row content exists
     expect(screen.getByText("Table session")).toBeInTheDocument();
-    expect(screen.getByText("Counter sale")).toBeInTheDocument();
-    expect(screen.getByText("P1")).toBeInTheDocument();
+    expect(screen.getByText("Morning counter order")).toBeInTheDocument();
+    expect(screen.getByText("Riya Shah")).toBeInTheDocument();
+    expect(screen.getByText(/P1/)).toBeInTheDocument();
     expect(screen.getByText("₹315.00")).toBeInTheDocument();
     expect(screen.getByText("₹80.00")).toBeInTheDocument();
   });
@@ -92,7 +93,7 @@ describe("BillingTable", () => {
 
     // Customer appears in expanded detail section (bold text)
     const rows = screen.getAllByText("Riya Shah");
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(screen.getByText("9876543210")).toBeInTheDocument();
     expect(screen.getByText("Summary")).toBeInTheDocument();
   });
@@ -103,7 +104,7 @@ describe("BillingTable", () => {
     expect(screen.getByText("Item Breakdown")).toBeInTheDocument();
     expect(screen.getByText("Tea")).toBeInTheDocument();
     expect(screen.getAllByText("Table time").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("90 min · ₹400.00/hr").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("1h 30m 00s · ₹400.00/hr").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Grand total").length).toBeGreaterThan(0);
     // Check that the unit price is rendered (unique to this row)
     expect(screen.getByText("₹30.00 each")).toBeInTheDocument();
@@ -133,6 +134,6 @@ describe("BillingTable", () => {
   it("renders empty state when no records", () => {
     render(<BillingTable records={[]} expandedId={null} onToggle={() => {}} />);
 
-    expect(screen.getByText("No closed bills found")).toBeInTheDocument();
+    expect(screen.getByText("No bills found")).toBeInTheDocument();
   });
 });

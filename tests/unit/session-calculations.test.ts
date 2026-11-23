@@ -17,6 +17,16 @@ describe("session calculations", () => {
     expect(billable).toBe(75 * 60);
   });
 
+  it("freezes billable time through an open pause", () => {
+    const billable = calculateBillableSeconds({
+      startedAt: new Date("2026-07-23T10:00:00.000Z"),
+      endedAt: new Date("2026-07-23T14:00:00.000Z"),
+      pauses: [{ pausedAt: new Date("2026-07-23T12:00:00.000Z"), resumedAt: null }]
+    });
+
+    expect(billable).toBe(2 * 60 * 60);
+  });
+
   it("prices partial play by rounding up to the next 30 minute block", () => {
     const amount = calculateTableCharge({
       billableSeconds: 61 * 60,

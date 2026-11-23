@@ -40,8 +40,9 @@ describe("LiveTablePage", () => {
       />
     );
 
-    const poolCard = screen.getByRole("heading", { name: "Pool" }).closest("article");
+    const poolCard = screen.getByRole("heading", { name: "Walk-in customer" }).closest("article");
     expect(poolCard).not.toBeNull();
+    expect(poolCard).toHaveTextContent("Pool");
     expect(poolCard).toHaveTextContent("Started");
     expect(poolCard).not.toHaveTextContent("Ends");
     expect(poolCard).toHaveTextContent("Stop");
@@ -139,7 +140,7 @@ describe("LiveTablePage", () => {
     expect(screen.getByRole("heading", { name: "The Nine Tables" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Booking QR" })).not.toBeInTheDocument();
     expect(screen.getByText("Pool")).toBeInTheDocument();
-    expect(screen.getByText("Royal Snooker 1")).toBeInTheDocument();
+    expect(screen.getByText(/Royal Snooker 1 ·/)).toBeInTheDocument();
     expect(screen.queryByText("PS5 1")).not.toBeInTheDocument();
     expect(screen.queryByText(/Status:/)).not.toBeInTheDocument();
     expect(screen.queryByText("No active session")).not.toBeInTheDocument();

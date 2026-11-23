@@ -6,7 +6,9 @@ import {
   closeCounterBillAction,
   endSessionAction,
   extendSessionAction,
+  pauseSessionAction,
   removeBillItemAction,
+  resumeSessionAction,
   startCounterBillAction,
   startWalkInSessionAction,
   updateTableStatusAction
@@ -30,6 +32,8 @@ const mocks = vi.hoisted(() => {
   const sessionService = {
     startWalkInSession: vi.fn(),
     extendSession: vi.fn(),
+    pauseSession: vi.fn(),
+    resumeSession: vi.fn(),
     endSession: vi.fn()
   };
   const tableService = { updateOperationalStatus: vi.fn() };
@@ -43,6 +47,7 @@ const mocks = vi.hoisted(() => {
       billItem: model(),
       product: model(),
       session: model(),
+      sessionPause: { ...model(), findMany: vi.fn().mockResolvedValue([]) },
       business: model(),
       customer: model()
     },
@@ -125,7 +130,8 @@ describe("startWalkInSessionAction", () => {
         sessionId: "s1",
         kind: "SESSION",
         status: "OPEN",
-        label: "Bill 1"
+        label: "Bill 1",
+        openedAt: expect.any(Date)
       }
     });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/live-tables");
@@ -229,6 +235,42 @@ describe("startWalkInSessionAction", () => {
   });
 });
 
+describe("session pause actions", () => {
+  beforeEach(() => {
+    mocks.context.mockReset();
+    mocks.context.mockResolvedValue(makeEmployeeContext());
+    mocks.revalidatePath.mockReset();
+    mocks.sessionService.pauseSession.mockReset();
+    mocks.sessionService.resumeSession.mockReset();
+  });
+
+  it("pauses a table session and refreshes the live floor", async () => {
+    const result = await pauseSessionAction({ sessionId: "s1" });
+
+    expect(result).toEqual({ ok: true, message: "Session paused. Table time and charges are stopped." });
+    expect(mocks.sessionService.pauseSession).toHaveBeenCalledWith({
+      businessId: "biz-1",
+      employeeId: "emp-1",
+      sessionId: "s1",
+      now: expect.any(Date)
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/live-tables");
+  });
+
+  it("resumes a paused table session and refreshes the live floor", async () => {
+    const result = await resumeSessionAction({ sessionId: "s1" });
+
+    expect(result).toEqual({ ok: true, message: "Session resumed." });
+    expect(mocks.sessionService.resumeSession).toHaveBeenCalledWith({
+      businessId: "biz-1",
+      employeeId: "emp-1",
+      sessionId: "s1",
+      now: expect.any(Date)
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/live-tables");
+  });
+});
+
 describe("extendSessionAction", () => {
   beforeEach(() => {
     mocks.context.mockReset();
@@ -290,6 +332,8 @@ describe("endSessionAction", () => {
     mocks.sessionService.endSession.mockReset();
     mocks.sessionService.endSession.mockResolvedValue({});
     mocks.prisma.session.findFirst.mockReset();
+    mocks.prisma.bill.updateMany.mockReset();
+    mocks.prisma.bill.updateMany.mockResolvedValue({ count: 1 });
     mocks.prisma.session.findFirst.mockResolvedValue({
       id: "s1",
       status: "ACTIVE",
@@ -315,21 +359,24 @@ describe("endSessionAction", () => {
 
     expect(result).toEqual({ ok: true, message: "Session ended. Final total ₹450.00." });
     // 1 hour of table time at ₹350 + ₹100 of items
-    expect(mocks.prisma.bill.update).toHaveBeenCalledWith({
-      where: { id: "b1" },
+    expect(mocks.prisma.bill.updateMany).toHaveBeenCalledWith({
+      where: { id: "b1", status: "OPEN" },
       data: {
         status: "CLOSED",
         closedAt: new Date("2026-08-17T11:00:00.000Z"),
-        tableAmountSnapshot: 350,
-        itemTotalAmountSnapshot: 100,
-        totalAmountSnapshot: 450
+        paymentStatus: "UNPAID"
       }
+    });
+    expect(mocks.prisma.bill.update).toHaveBeenCalledWith({
+      where: { id: "b1" },
+      data: { tableAmountSnapshot: 350, itemTotalAmountSnapshot: 100, totalAmountSnapshot: 450 }
     });
     expect(mocks.sessionService.endSession).toHaveBeenCalledWith({
       sessionId: "s1",
       businessId: "biz-1",
       employeeId: "emp-1",
-      now: expect.any(Date)
+      now: expect.any(Date),
+      applyFoodDiscount: false
     });
   });
 
@@ -392,7 +439,7 @@ describe("addBillItemAction", () => {
 
     expect(result).toEqual({ ok: true, message: "Item added to bill." });
     expect(mocks.prisma.product.updateMany).toHaveBeenCalledWith({
-      where: { id: "p1", businessId: "biz-1", active: true, trackInventory: true, stockOnHand: { gte: 2 } },
+      where: { id: "p1", businessId: "biz-1", active: true, stockOnHand: { gte: 2 } },
       data: { stockOnHand: { decrement: 2 } }
     });
     expect(mocks.prisma.billItem.create).toHaveBeenCalledWith({
@@ -526,7 +573,7 @@ describe("removeBillItemAction", () => {
       select: { id: true, productId: true, quantity: true, bill: { select: { kind: true } } }
     });
     expect(mocks.prisma.product.updateMany).toHaveBeenCalledWith({
-      where: { id: "p1", businessId: "biz-1", trackInventory: true },
+      where: { id: "p1", businessId: "biz-1" },
       data: { stockOnHand: { increment: 2 } }
     });
     expect(mocks.prisma.billItem.delete).toHaveBeenCalledWith({ where: { id: "bi1" } });
@@ -561,6 +608,8 @@ describe("closeBillAndContinueSessionAction", () => {
     mocks.revalidatePath.mockReset();
     txThrough();
     mocks.prisma.session.findFirst.mockReset();
+    mocks.prisma.bill.updateMany.mockReset();
+    mocks.prisma.bill.updateMany.mockResolvedValue({ count: 1 });
     mocks.prisma.session.findFirst.mockResolvedValue({
       id: "s1",
       status: "ACTIVE",
@@ -589,14 +638,21 @@ describe("closeBillAndContinueSessionAction", () => {
     const result = await closeBillAndContinueSessionAction({ sessionId: "s1" });
 
     expect(result).toEqual({ ok: true, message: "Bill closed. New bill started." });
+    expect(mocks.prisma.bill.updateMany).toHaveBeenCalledWith({
+      where: { id: "b1", status: "OPEN" },
+      data: {
+        status: "CLOSED",
+        closedAt: new Date("2026-08-17T11:00:00.000Z"),
+        paymentStatus: "UNPAID"
+      }
+    });
     expect(mocks.prisma.bill.update).toHaveBeenCalledWith({
       where: { id: "b1" },
-      data: expect.objectContaining({
-        status: "CLOSED",
+      data: {
         tableAmountSnapshot: 350,
         itemTotalAmountSnapshot: 90,
         totalAmountSnapshot: 440
-      })
+      }
     });
     expect(mocks.prisma.bill.count).toHaveBeenCalledWith({
       where: { businessId: "biz-1", sessionId: "s1" }
@@ -677,6 +733,8 @@ describe("closeCounterBillAction", () => {
     mocks.context.mockResolvedValue(makeEmployeeContext());
     mocks.revalidatePath.mockReset();
     mocks.prisma.bill.findFirst.mockReset();
+    mocks.prisma.bill.updateMany.mockReset();
+    mocks.prisma.bill.updateMany.mockResolvedValue({ count: 1 });
     mocks.prisma.bill.findFirst.mockResolvedValue({
       id: "cb1",
       kind: "COUNTER",
@@ -697,15 +755,13 @@ describe("closeCounterBillAction", () => {
     const result = await closeCounterBillAction({ billId: "cb1" });
 
     expect(result).toEqual({ ok: true, message: "Counter bill closed. Total ₹100.75." });
+    expect(mocks.prisma.bill.updateMany).toHaveBeenCalledWith({
+      where: { id: "cb1", status: "OPEN" },
+      data: { status: "CLOSED", closedAt: new Date("2026-08-17T11:00:00.000Z"), paymentStatus: "UNPAID" }
+    });
     expect(mocks.prisma.bill.update).toHaveBeenCalledWith({
       where: { id: "cb1" },
-      data: {
-        status: "CLOSED",
-        closedAt: new Date("2026-08-17T11:00:00.000Z"),
-        tableAmountSnapshot: 0,
-        itemTotalAmountSnapshot: 100.75,
-        totalAmountSnapshot: 100.75
-      }
+      data: { tableAmountSnapshot: 0, itemTotalAmountSnapshot: 100.75, totalAmountSnapshot: 100.75 }
     });
   });
 
