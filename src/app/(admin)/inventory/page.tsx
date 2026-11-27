@@ -13,7 +13,7 @@ export default async function InventoryRoute() {
     redirect(getDefaultRouteForPermissions(context.permissions));
   }
   const products = await prisma.product.findMany({
-    where: { businessId: context.businessId, active: true, trackInventory: true, category: { in: ["CIGARETTES", "BEVERAGES"] } },
+    where: { businessId: context.businessId, active: true, category: { in: ["CIGARETTES", "BEVERAGES"] } },
     orderBy: [{ category: "asc" }, { name: "asc" }]
   });
 

@@ -22,7 +22,7 @@ describe("InventoryRoute", () => {
     prismaMock.product.findMany.mockResolvedValue([]);
   });
 
-  it("loads only products configured for inventory tracking", async () => {
+  it("loads active non-prepared products including zero-stock items", async () => {
     prismaMock.product.findMany.mockResolvedValue([
       {
         id: "p1",
@@ -47,6 +47,17 @@ describe("InventoryRoute", () => {
         trackInventory: true
       },
       {
+        id: "p3",
+        name: "Sprite 300",
+        category: "BEVERAGES",
+        priceAmount: 40,
+        stockOnHand: 0,
+        stockUnit: "units",
+        unitsPerPack: 1,
+        stockUpdatedAt: null,
+        trackInventory: false
+      },
+      {
         id: "p4",
         name: "Marlboro shift stellar",
         category: "CIGARETTES",
@@ -65,11 +76,10 @@ describe("InventoryRoute", () => {
       where: {
         businessId: "biz-1",
         active: true,
-        trackInventory: true,
         category: { in: ["CIGARETTES", "BEVERAGES"] }
       },
       orderBy: [{ category: "asc" }, { name: "asc" }]
     });
-    expect(page.props.products.map((product) => product.name)).toEqual(["Water Bottle"]);
+    expect(page.props.products.map((product) => product.name)).toEqual(["Water Bottle", "Sprite 300"]);
   });
 });
