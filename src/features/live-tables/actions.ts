@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentEmployeeContext } from "@/server/auth/current-employee";
+import { isPreparedBeverageName } from "@/features/inventory/prepared-beverages";
 import { requirePermission } from "@/server/auth/permissions";
 import { calculateBillSegmentTableAmount } from "@/server/domain/bill-summary";
 import { calculateFoodMenuDiscount, foodMenuDiscountBillItem } from "@/server/domain/food-discount";
@@ -283,7 +284,7 @@ export async function addBillItemAction(input: unknown): Promise<ActionResult> {
 
       const unitPrice = Number(product.priceAmount);
       const lineTotal = Math.round(unitPrice * parsed.quantity * 100) / 100;
-      const trackInventory = product.trackInventory || product.category === "CIGARETTES" || product.category === "BEVERAGES";
+      const trackInventory = product.trackInventory && !isPreparedBeverageName(product.name);
       if (trackInventory) {
         const stockUpdate = await tx.product.updateMany({
           where: { id: product.id, businessId: context.businessId, active: true, stockOnHand: { gte: parsed.quantity } },
@@ -350,9 +351,9 @@ export async function removeBillItemAction(input: unknown): Promise<ActionResult
       if (item.productId) {
         const product = await tx.product.findFirst({
           where: { id: item.productId, businessId: context.businessId },
-          select: { trackInventory: true, category: true }
+          select: { name: true, trackInventory: true, category: true }
         });
-        if (product && (product.trackInventory || product.category === "CIGARETTES" || product.category === "BEVERAGES")) {
+        if (product && product.trackInventory && !isPreparedBeverageName(product.name)) {
           await tx.product.updateMany({
             where: { id: item.productId, businessId: context.businessId },
             data: { stockOnHand: { increment: item.quantity } }
@@ -388,9 +389,9 @@ export async function updateBillItemQuantityAction(input: unknown): Promise<Acti
       if (item.productId) {
         const product = await tx.product.findFirst({
           where: { id: item.productId, businessId: context.businessId },
-          select: { trackInventory: true, category: true }
+          select: { name: true, trackInventory: true, category: true }
         });
-        const trackInventory = Boolean(product && (product.trackInventory || product.category === "CIGARETTES" || product.category === "BEVERAGES"));
+        const trackInventory = Boolean(product && product.trackInventory && !isPreparedBeverageName(product.name));
         if (quantityDifference > 0 && trackInventory) {
           const stockUpdate = await tx.product.updateMany({
             where: {

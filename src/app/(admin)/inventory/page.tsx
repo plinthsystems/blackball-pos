@@ -3,6 +3,7 @@ import { InventoryPage } from "@/features/inventory/inventory-page";
 import { getCurrentEmployeeContext } from "@/server/auth/current-employee";
 import { prisma } from "@/server/db/prisma";
 import { getDefaultRouteForPermissions } from "@/server/auth/routes";
+import { isPreparedBeverageName } from "@/features/inventory/prepared-beverages";
 
 export const dynamic = "force-dynamic";
 
@@ -12,13 +13,13 @@ export default async function InventoryRoute() {
     redirect(getDefaultRouteForPermissions(context.permissions));
   }
   const products = await prisma.product.findMany({
-    where: { businessId: context.businessId, active: true, category: { in: ["CIGARETTES", "BEVERAGES"] } },
+    where: { businessId: context.businessId, active: true, trackInventory: true, category: { in: ["CIGARETTES", "BEVERAGES"] } },
     orderBy: [{ category: "asc" }, { name: "asc" }]
   });
 
   return (
     <InventoryPage
-      products={products.map((product) => ({
+      products={products.filter((product) => !isPreparedBeverageName(product.name)).map((product) => ({
         id: product.id,
         name: product.name,
         category: product.category,

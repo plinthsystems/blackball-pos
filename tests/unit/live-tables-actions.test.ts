@@ -475,6 +475,24 @@ describe("addBillItemAction", () => {
     expect(mocks.prisma.billItem.create).not.toHaveBeenCalled();
   });
 
+  it("does not decrement stock for a prepared beverage with a legacy tracking flag", async () => {
+    mocks.prisma.product.findFirst.mockResolvedValue({
+      id: "p1",
+      name: "Hot Chocolate",
+      category: "BEVERAGES",
+      priceAmount: "140",
+      trackInventory: true,
+      stockOnHand: 8,
+      stockUnit: "servings"
+    });
+
+    const result = await addBillItemAction({ billId: "b1", productId: "p1", quantity: 2 });
+
+    expect(result).toEqual({ ok: true, message: "Item added to bill." });
+    expect(mocks.prisma.product.updateMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.billItem.create).toHaveBeenCalled();
+  });
+
   it("rejects invalid input (zero quantity)", async () => {
     const result = await addBillItemAction({ billId: "b1", productId: "p1", quantity: 0 });
 
@@ -557,7 +575,7 @@ describe("removeBillItemAction", () => {
       quantity: 2,
       bill: { kind: "SESSION" }
     });
-    mocks.prisma.product.findFirst.mockResolvedValue({ trackInventory: true });
+    mocks.prisma.product.findFirst.mockResolvedValue({ name: "Cold Coffee", trackInventory: true });
     mocks.prisma.billItem.delete.mockReset();
     mocks.prisma.billItem.delete.mockResolvedValue({});
     mocks.prisma.product.updateMany.mockReset();

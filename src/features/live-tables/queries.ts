@@ -1,4 +1,5 @@
 import { prisma } from "@/server/db/prisma";
+import { isPreparedBeverageName } from "@/features/inventory/prepared-beverages";
 import { calculateBillSegmentTableAmount, summarizeBill } from "@/server/domain/bill-summary";
 import { calculateBillableSeconds, calculateMinuteBasedTableCharge } from "@/server/domain/session-calculations";
 import { getUpcomingBookingBadges } from "@/features/booking/queries";
@@ -184,7 +185,7 @@ export async function getProductOptions(businessId: string): Promise<ProductOpti
     name: product.name,
     category: product.category,
     priceAmount: Number(product.priceAmount),
-    trackInventory: product.trackInventory || product.category === "CIGARETTES" || product.category === "BEVERAGES",
+    trackInventory: product.trackInventory && !isPreparedBeverageName(product.name),
     stockOnHand: product.stockOnHand,
     stockUnit: product.stockUnit,
     unitsPerPack: product.unitsPerPack
