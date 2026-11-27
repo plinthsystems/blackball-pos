@@ -45,6 +45,17 @@ describe("InventoryRoute", () => {
         unitsPerPack: 1,
         stockUpdatedAt: null,
         trackInventory: true
+      },
+      {
+        id: "p4",
+        name: "Marlboro shift stellar",
+        category: "CIGARETTES",
+        priceAmount: 20,
+        stockOnHand: 10,
+        stockUnit: "sticks",
+        unitsPerPack: 20,
+        stockUpdatedAt: null,
+        trackInventory: true
       }
     ]);
 

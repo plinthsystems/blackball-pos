@@ -22,7 +22,8 @@ const preparedBeverageNames = [
   "Strawberry Mojito",
   "Vanilla Cold Coffee",
   "Virgin Mojito",
-  "Hot Coffee"
+  "Hot Coffee",
+  "Marlboro Shift Stellar"
 ] as const;
 
 const normalizedPreparedBeverageNames = new Set(
