@@ -30,7 +30,7 @@ describe("session calculations - edge cases and boundary values", () => {
       expect(result).toBe(3600);
     });
 
-    it("ignores pauses without resumedAt", () => {
+    it("counts an open pause through the end time", () => {
       const result = calculateBillableSeconds({
         startedAt: new Date("2026-07-23T10:00:00.000Z"),
         endedAt: new Date("2026-07-23T12:00:00.000Z"),
@@ -41,7 +41,7 @@ describe("session calculations - edge cases and boundary values", () => {
           }
         ]
       });
-      expect(result).toBe(7200);
+      expect(result).toBe(1800);
     });
 
     it("handles multiple pauses with mixed resumedAt", () => {
@@ -65,10 +65,10 @@ describe("session calculations - edge cases and boundary values", () => {
       });
       // Total: 4 hours = 14400s
       // Pause 1: 15 min = 900s
-      // Pause 2: not resumed = 0s
+      // Pause 2: open through the end = 9000s
       // Pause 3: 20 min = 1200s
-      // Billable: 14400 - 900 - 1200 = 12300
-      expect(result).toBe(12300);
+      // Billable: 14400 - 900 - 9000 - 1200 = 3300
+      expect(result).toBe(3300);
     });
 
     it("handles pause that extends beyond endedAt", () => {
@@ -82,8 +82,8 @@ describe("session calculations - edge cases and boundary values", () => {
           }
         ]
       });
-      // Total: 3600s, Pause: max(0, 5400) = 5400s, Billable: max(0, 3600 - 5400) = 0
-      expect(result).toBe(0);
+      // The pause is clipped to the end time: 1800s, leaving 1800s billable.
+      expect(result).toBe(1800);
     });
 
     it("handles very short session (1 second)", () => {

@@ -14,6 +14,7 @@ import {
   restockProductSchema,
   setInventoryStockSchema
 } from "@/features/sessions/schemas";
+import { isPreparedBeverageName } from "@/features/inventory/prepared-beverages";
 
 export async function updateBookingSettingsAction(input: unknown): Promise<ActionResult> {
   try {
@@ -57,7 +58,7 @@ export async function createOrUpdateProductAction(input: unknown): Promise<Actio
           priceAmount: parsed.priceAmount,
           ...(parsed.stockUnit ? { stockUnit: parsed.stockUnit } : {}),
           ...(parsed.unitsPerPack ? { unitsPerPack: parsed.unitsPerPack } : {}),
-          trackInventory: parsed.category === "CIGARETTES" || parsed.category === "BEVERAGES",
+          ...(isPreparedBeverageName(parsed.name) ? { trackInventory: false } : {}),
           active: true
         }
       });
@@ -70,7 +71,7 @@ export async function createOrUpdateProductAction(input: unknown): Promise<Actio
           priceAmount: parsed.priceAmount,
           stockUnit: parsed.stockUnit ?? (parsed.category === "CIGARETTES" ? "stick" : "unit"),
           unitsPerPack: parsed.unitsPerPack ?? (parsed.category === "CIGARETTES" ? 10 : 1),
-          trackInventory: parsed.category === "CIGARETTES" || parsed.category === "BEVERAGES"
+          trackInventory: (parsed.category === "CIGARETTES" || parsed.category === "BEVERAGES") && !isPreparedBeverageName(parsed.name)
         }
       });
     }
@@ -175,7 +176,7 @@ export async function importInventoryAction(input: unknown): Promise<ActionResul
           unitsPerPack: row.unitsPerPack,
           stockOnHand: row.stockOnHand,
           stockUpdatedAt: now,
-          trackInventory: true,
+          trackInventory: !isPreparedBeverageName(row.name),
           active: true
         };
         if (existing) {
@@ -189,7 +190,12 @@ export async function importInventoryAction(input: unknown): Promise<ActionResul
     revalidatePath("/inventory");
     revalidatePath("/settings");
     revalidatePath("/live-tables");
-    return { ok: true, message: `Imported ${rows.length} inventory items.` };
+    const inventoryCount = rows.filter((row) => !isPreparedBeverageName(row.name)).length;
+    const menuCount = rows.length - inventoryCount;
+    const message = menuCount > 0
+      ? `Imported ${menuCount} menu items; ${inventoryCount} inventory items.`
+      : `Imported ${inventoryCount} inventory items.`;
+    return { ok: true, message };
   } catch (error) {
     if (error instanceof z.ZodError) {
       const issue = error.issues[0];

@@ -23,8 +23,9 @@ describe("BillingPage", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Billing" })).toBeInTheDocument();
-    expect(screen.getByText("Closed receipts with table time and item totals.")).toBeInTheDocument();
-    expect(screen.getByText("No closed bills found")).toBeInTheDocument();
+    expect(screen.getByText("Ended sessions stay due until the full payment is recorded.")).toBeInTheDocument();
+    expect(screen.getByText("No bills found")).toBeInTheDocument();
+    expect(screen.getByText("Try a different date range or bill type.")).toBeInTheDocument();
     expect(screen.queryByText("The Nine Snooker & Cafe")).not.toBeInTheDocument();
   });
 });

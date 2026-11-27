@@ -242,17 +242,18 @@ describe("getLiveTableBoard", () => {
 
     const card = board[0];
     expect(card?.recentBill).toMatchObject({
-      id: "cb1",
+      id: "recent-t2",
       label: "Bill",
       openedAt: "2026-08-17T11:00:00.000Z",
       closedAt: "2026-08-17T11:30:00.000Z",
       summary: {
         tableAmount: 350,
-        categoryTotals: { FOOD: 60, CIGARETTES: 0, BEVERAGES: 0 },
+        categoryTotals: { FOOD: 0, CIGARETTES: 0, BEVERAGES: 0 },
+        discountAmount: 0,
         itemTotal: 60,
         grandTotal: 410
       },
-      items: [{ id: "cbi1", name: "Fries", quantity: 1, lineTotalAmount: 60 }]
+      items: []
     });
     expect(card?.upcomingBooking).toEqual({
       startsAt: "2026-08-17T13:00:00.000Z",
@@ -306,6 +307,8 @@ describe("getOpenCounterBills", () => {
         summary: {
           tableAmount: 0,
           categoryTotals: { FOOD: 110, CIGARETTES: 0, BEVERAGES: 20 },
+          discountAmount: 0,
+          itemSubtotal: 130,
           itemTotal: 130,
           grandTotal: 130
         },
@@ -318,7 +321,15 @@ describe("getOpenCounterBills", () => {
     expect(mocks.prisma.bill.findMany).toHaveBeenCalledWith({
       where: { businessId: "biz-1", kind: "COUNTER", status: "OPEN" },
       orderBy: { openedAt: "desc" },
-      include: { items: { orderBy: { createdAt: "asc" } } }
+      select: {
+        id: true,
+        label: true,
+        openedAt: true,
+        items: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, nameSnapshot: true, category: true, quantity: true, unitPriceAmount: true, lineTotalAmount: true }
+        }
+      }
     });
   });
 
@@ -350,7 +361,17 @@ describe("getProductOptions", () => {
     ]);
     expect(mocks.prisma.product.findMany).toHaveBeenCalledWith({
       where: { businessId: "biz-1", active: true },
-      orderBy: [{ category: "asc" }, { name: "asc" }]
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        category: true,
+        priceAmount: true,
+        trackInventory: true,
+        stockOnHand: true,
+        stockUnit: true,
+        unitsPerPack: true
+      }
     });
   });
 

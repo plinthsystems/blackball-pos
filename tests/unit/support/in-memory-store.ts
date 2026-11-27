@@ -4,6 +4,7 @@ import type { ConflictRecord, SessionRecord, TableRecord, TransactionClient } fr
 export type InMemoryStore = {
   tables: Map<string, TableRecord>;
   sessions: Map<string, SessionRecord>;
+  sessionPauses: Array<{ id: string; sessionId: string; pausedAt: Date; resumedAt: Date | null }>;
   conflicts: Map<string, ConflictRecord[]>;
   auditLogs: Array<{ action: string; entityId: string }>;
   events: Array<{ name: string; entityId: string }>;
@@ -35,6 +36,7 @@ export function createStore(): InMemoryStore {
   return {
     tables,
     sessions,
+    sessionPauses: [],
     conflicts: new Map([
       [
         "table_occupied",
@@ -154,6 +156,32 @@ export function createHarnessRepositories(store: InMemoryStore) {
                 s.status === args.where.status
             );
             return Promise.resolve(session ? { id: session.id } : null);
+          }
+        },
+        sessionPause: {
+          create: ({ data }: { data: { sessionId: string; pausedAt: Date; resumedAt?: Date | null } }) => {
+            store.sessionPauses.push({ id: `pause_${store.sessionPauses.length + 1}`, sessionId: data.sessionId, pausedAt: data.pausedAt, resumedAt: data.resumedAt ?? null });
+            return Promise.resolve({});
+          },
+          findFirst: ({ where }: { where: { sessionId: string; resumedAt: null } }) => {
+            const pause = [...store.sessionPauses].reverse().find((item) => item.sessionId === where.sessionId && item.resumedAt === null);
+            return Promise.resolve(pause ?? null);
+          },
+          findMany: ({ where }: { where: { sessionId: string } }) => Promise.resolve(store.sessionPauses.filter((item) => item.sessionId === where.sessionId)),
+          update: ({ where, data }: { where: { id: string }; data: { resumedAt: Date } }) => {
+            const pause = store.sessionPauses.find((item) => item.id === where.id);
+            if (pause) pause.resumedAt = data.resumedAt;
+            return Promise.resolve(pause);
+          },
+          updateMany: ({ where, data }: { where: { sessionId: string; resumedAt: null }; data: { resumedAt: Date } }) => {
+            let count = 0;
+            for (const pause of store.sessionPauses) {
+              if (pause.sessionId === where.sessionId && pause.resumedAt === null) {
+                pause.resumedAt = data.resumedAt;
+                count += 1;
+              }
+            }
+            return Promise.resolve({ count });
           }
         }
       } as unknown as TransactionClient)

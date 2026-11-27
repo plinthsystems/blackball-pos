@@ -46,7 +46,7 @@ describe("getOwnerDashboardData", () => {
       where: {
         businessId: "biz-1",
         status: "CLOSED",
-        closedAt: { gte: new Date("2026-08-17T00:00:00.000Z"), lt: new Date("2026-08-18T00:00:00.000Z") }
+        closedAt: { gte: new Date("2026-08-16T18:30:00.000Z"), lt: new Date("2026-08-17T18:30:00.000Z") }
       },
       include: { items: true, session: { include: { table: true } } }
     });
@@ -54,7 +54,7 @@ describe("getOwnerDashboardData", () => {
       where: {
         businessId: "biz-1",
         status: "COMPLETED",
-        actualEndAt: { gte: new Date("2026-08-17T00:00:00.000Z"), lt: new Date("2026-08-18T00:00:00.000Z") }
+        actualEndAt: { gte: new Date("2026-08-16T18:30:00.000Z"), lt: new Date("2026-08-17T18:30:00.000Z") }
       },
       include: { table: true }
     });

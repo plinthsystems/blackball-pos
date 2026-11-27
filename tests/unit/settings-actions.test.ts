@@ -162,6 +162,23 @@ describe("createOrUpdateProductAction", () => {
     });
   });
 
+  it("clears inventory tracking when an existing prepared beverage is saved", async () => {
+    mocks.prisma.product.update.mockResolvedValue({ id: "p1" });
+
+    const result = await createOrUpdateProductAction({
+      id: "p1",
+      name: "Hot Chocolate",
+      category: "BEVERAGES",
+      priceAmount: "140"
+    });
+
+    expect(result).toEqual({ ok: true, message: "Item updated." });
+    expect(mocks.prisma.product.update).toHaveBeenCalledWith({
+      where: { id: "p1", businessId: "biz-1" },
+      data: { name: "Hot Chocolate", category: "BEVERAGES", priceAmount: 140, active: true, trackInventory: false }
+    });
+  });
+
   it("restocks cigarette stock in whole packs and converts to individual sticks", async () => {
     mocks.prisma.product.findFirst.mockResolvedValue({ id: "p1", unitsPerPack: 10 });
     mocks.prisma.product.updateMany.mockResolvedValue({ count: 1 });
@@ -202,6 +219,40 @@ describe("createOrUpdateProductAction", () => {
         stockUpdatedAt: expect.any(Date),
         trackInventory: true
       })
+    });
+  });
+
+  it("does not track prepared beverage recipes as inventory", async () => {
+    txThrough();
+    mocks.prisma.product.findFirst.mockResolvedValue(null);
+    mocks.prisma.product.create.mockResolvedValue({ id: "p1" });
+
+    const result = await importInventoryAction([
+      {
+        name: "Americano",
+        category: "BEVERAGES",
+        priceAmount: 120,
+        stockUnit: "serving",
+        unitsPerPack: 1,
+        stockOnHand: 0
+      },
+      {
+        name: "Blue Lagoon Mojito",
+        category: "BEVERAGES",
+        priceAmount: 180,
+        stockUnit: "serving",
+        unitsPerPack: 1,
+        stockOnHand: 0
+      }
+    ]);
+
+    expect(result).toEqual({ ok: true, message: "Imported 2 menu items; 0 inventory items." });
+    expect(mocks.prisma.product.create).toHaveBeenCalledTimes(2);
+    expect(mocks.prisma.product.create).toHaveBeenNthCalledWith(1, {
+      data: expect.objectContaining({ name: "Americano", trackInventory: false })
+    });
+    expect(mocks.prisma.product.create).toHaveBeenNthCalledWith(2, {
+      data: expect.objectContaining({ name: "Blue Lagoon Mojito", trackInventory: false })
     });
   });
 

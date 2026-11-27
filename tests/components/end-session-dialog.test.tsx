@@ -113,7 +113,7 @@ describe("EndSessionDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop & close bill" }));
 
     await waitFor(() => {
-      expect(mockEndSessionAction).toHaveBeenCalledWith({ sessionId: "session_1" });
+      expect(mockEndSessionAction).toHaveBeenCalledWith({ sessionId: "session_1", applyFoodDiscount: false });
     });
   });
 
@@ -251,7 +251,7 @@ describe("EndSessionDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop & close bill" }));
 
     await waitFor(() => {
-      expect(mockEndSessionAction).toHaveBeenCalledWith({ sessionId: "unique_session_id_123" });
+      expect(mockEndSessionAction).toHaveBeenCalledWith({ sessionId: "unique_session_id_123", applyFoodDiscount: false });
     });
   });
 

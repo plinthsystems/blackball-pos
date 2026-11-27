@@ -5,6 +5,7 @@ const mockBillFindMany = vi.fn();
 const mockBillCount = vi.fn();
 const mockEmployeeFindMany = vi.fn();
 const mockTableFindMany = vi.fn();
+const mockCustomerFindMany = vi.fn();
 
 vi.mock("@/server/db/prisma", () => ({
   prisma: {
@@ -17,6 +18,9 @@ vi.mock("@/server/db/prisma", () => ({
     },
     clubTable: {
       findMany: mockTableFindMany
+    },
+    customer: {
+      findMany: mockCustomerFindMany
     }
   }
 }));
@@ -57,6 +61,7 @@ describe("getBillingPageData", () => {
           { id: "item_1", nameSnapshot: "Tea", category: "FOOD", quantity: 2, unitPriceAmount: 30, lineTotalAmount: 60 },
           { id: "item_2", nameSnapshot: "Water Bottle", category: "BEVERAGES", quantity: 2, unitPriceAmount: 20, lineTotalAmount: 40 }
         ],
+        payments: [],
         session: {
           table: { number: "P1" },
           customer: { name: "Riya Shah", phone: "9876543210" },
@@ -66,13 +71,15 @@ describe("getBillingPageData", () => {
           plannedEndAt: new Date("2026-01-15T11:00:00Z"),
           hourlyRateSnapshot: 400,
           billableSecondsSnapshot: 5400,
-          status: "COMPLETED"
+          status: "COMPLETED",
+          pauses: []
         }
       }
     ]);
     mockBillCount.mockResolvedValue(1);
     mockEmployeeFindMany.mockResolvedValue([]);
     mockTableFindMany.mockResolvedValue([]);
+    mockCustomerFindMany.mockResolvedValue([{ id: "customer_riya" }]);
 
     const result = await getBillingPageData("biz_1", {}, mockContext);
 
@@ -100,14 +107,12 @@ describe("getBillingPageData", () => {
 
     await getBillingPageData("biz_1", { search: "Riya" }, mockContext);
 
-    expect(mockBillFindMany.mock.calls[0]?.[0].where).toMatchObject({
-      OR: [
-        { label: { contains: "Riya", mode: "insensitive" } },
-        { session: { is: { customer: { is: { name: { contains: "Riya", mode: "insensitive" } } } } } },
-        { session: { is: { table: { is: { number: { contains: "Riya", mode: "insensitive" } } } } } },
-        { items: { some: { nameSnapshot: { contains: "Riya", mode: "insensitive" } } } }
-      ]
-    });
+    expect(mockBillFindMany.mock.calls[0]?.[0].where.AND[0].OR).toEqual([
+      { label: { contains: "Riya", mode: "insensitive" } },
+      { session: { is: { customerId: { in: ["customer_riya"] } } } },
+      { session: { is: { table: { is: { number: { contains: "Riya", mode: "insensitive" } } } } } },
+      { items: { some: { nameSnapshot: { contains: "Riya", mode: "insensitive" } } } }
+    ]);
   });
 
   it("includes live table time in an open session bill using the saved hourly rate", async () => {
@@ -123,6 +128,7 @@ describe("getBillingPageData", () => {
         itemTotalAmountSnapshot: 0,
         totalAmountSnapshot: 0,
         items: [{ id: "item_1", nameSnapshot: "Tea", category: "FOOD", quantity: 1, unitPriceAmount: 60, lineTotalAmount: 60 }],
+        payments: [],
         session: {
           table: { number: "Royal Snooker 1" },
           customer: null,
@@ -132,7 +138,8 @@ describe("getBillingPageData", () => {
           plannedEndAt: new Date("2026-01-15T12:00:00Z"),
           hourlyRateSnapshot: 400,
           billableSecondsSnapshot: 0,
-          status: "ACTIVE"
+          status: "ACTIVE",
+          pauses: []
         }
       }
     ]);
@@ -216,7 +223,7 @@ describe("getBillingPageData", () => {
         where: expect.objectContaining({
           openedAt: expect.objectContaining({
             gte: expect.any(Date),
-            lte: expect.any(Date)
+            lt: expect.any(Date)
           })
         })
       })
@@ -241,9 +248,10 @@ describe("getBillingPageData", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           status: "CLOSED",
-          session: {
-            is: { assignedEmployeeId: "user_emp" }
-          }
+          OR: [
+            { kind: "COUNTER" },
+            { session: { is: { assignedEmployeeId: "user_emp" } } }
+          ]
         })
       })
     );
@@ -263,14 +271,8 @@ describe("getBillingPageData", () => {
 
     const result = await getBillingPageData("biz_1", {}, mockContext);
 
-    expect(result.staffOptions).toEqual([
-      { id: "emp_1", name: "Aarav" },
-      { id: "emp_2", name: "Riya" }
-    ]);
-    expect(result.tables).toEqual([
-      { id: "tbl_1", number: "P1" },
-      { id: "tbl_2", number: "S1" }
-    ]);
+    expect(result.staffOptions).toEqual([]);
+    expect(result.tables).toEqual([]);
   });
 
   it("paginates results with skip and take", async () => {

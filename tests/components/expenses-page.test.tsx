@@ -41,8 +41,8 @@ describe("ExpensesPage", () => {
     render(<ExpensesPage data={data} products={[{ id: "cola", name: "Coca-Cola 330 ml", category: "BEVERAGES", stockUnit: "bottles", unitsPerPack: 24 }]} />);
     fireEvent.click(screen.getByRole("button", { name: "Add expense" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "INVENTORY_PURCHASE" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Restock tracked item" }), { target: { value: "cola" } });
-    fireEvent.change(screen.getByLabelText("Line amount (₹)"), { target: { value: "700" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Tracked inventory item" }), { target: { value: "cola" } });
+    fireEvent.change(screen.getByLabelText("Amount (₹)"), { target: { value: "700" } });
     fireEvent.change(screen.getByLabelText(/Packs \/ boxes/), { target: { value: "2" } });
     expect(screen.getByText("Adds 48 bottles")).toBeInTheDocument();
 
@@ -53,6 +53,6 @@ describe("ExpensesPage", () => {
       paymentMethod: "CASH",
       items: [{ description: "Coca-Cola 330 ml", amount: 700, productId: "cola", packs: 2 }]
     })));
-    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add expense" })).not.toBeInTheDocument());
   });
 });
