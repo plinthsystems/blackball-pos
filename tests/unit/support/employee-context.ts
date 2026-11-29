@@ -14,6 +14,8 @@ export const DEFAULT_PERMISSIONS = [
   "sessions.start",
   "sessions.extend",
   "sessions.end",
+  "sessions.pause",
+  "sessions.resume",
   "sessions.add_items",
   "bills.manage",
   "bookings.manage",

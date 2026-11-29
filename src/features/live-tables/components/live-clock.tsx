@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from "react";
 
-export function LiveClock({ initialSeconds, variant = "inline" }: { initialSeconds: number; variant?: "inline" | "digital" }) {
+export function LiveClock({ initialSeconds, variant = "inline", isRunning = true }: { initialSeconds: number; variant?: "inline" | "digital"; isRunning?: boolean }) {
   const [seconds, setSeconds] = useState(initialSeconds);
 
   useEffect(() => {
+    setSeconds(initialSeconds);
+    if (!isRunning) return;
     const timer = window.setInterval(() => setSeconds((current) => current + 1), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [initialSeconds, isRunning]);
 
   if (variant === "digital") {
     return (

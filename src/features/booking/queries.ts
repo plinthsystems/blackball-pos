@@ -226,33 +226,38 @@ export async function getUpcomingBookingBadges(businessId: string): Promise<Map<
   status: "PENDING" | "CONFIRMED" | "CHECKED_IN";
   customerName: string | null;
 }>> {
-  const settings = await ensureBookingSettingsFor(businessId);
+  const now = new Date();
+  const bookingsThrough = new Date(now.getTime() + 72 * 60 * 60 * 1000);
+  const [settings, bookings] = await Promise.all([
+    prisma.businessSettings.findUnique({
+      where: { businessId },
+      select: { bookingOpenHour: true, bookingCloseHour: true, bookingCloseNextDay: true }
+    }),
+    prisma.booking.findMany({
+      where: {
+        businessId,
+        status: { in: [...ACTIVE_BOOKING_STATUSES] },
+        startsAt: { gte: now, lt: bookingsThrough }
+      },
+      select: {
+        tableId: true,
+        startsAt: true,
+        endsAt: true,
+        status: true,
+        customer: { select: { name: true } }
+      },
+      orderBy: [{ startsAt: "asc" }],
+    })
+  ]);
   if (!settings) {
     return new Map();
   }
-  const now = new Date();
   const [activeWindow, nextWindow] = getActiveAndNextBusinessWindows(
     now,
     settings.bookingOpenHour,
     settings.bookingCloseHour,
     settings.bookingCloseNextDay
   );
-
-  const bookings = await prisma.booking.findMany({
-    where: {
-      businessId,
-      status: { in: [...ACTIVE_BOOKING_STATUSES] },
-      startsAt: { gte: now, lt: nextWindow.closeTime }
-    },
-    select: {
-      tableId: true,
-      startsAt: true,
-      endsAt: true,
-      status: true,
-      customer: { select: { name: true } }
-    },
-    orderBy: [{ startsAt: "asc" }]
-  });
 
   const byTable = new Map<
     string,
@@ -265,6 +270,7 @@ export async function getUpcomingBookingBadges(businessId: string): Promise<Map<
   >();
 
   for (const booking of bookings) {
+    if (booking.startsAt >= nextWindow.closeTime) continue;
     if (byTable.has(booking.tableId)) continue;
 
     const start = booking.startsAt.getTime();

@@ -1,8 +1,12 @@
 import { AdminShell } from "@/components/app/admin-shell";
 import { getCurrentEmployeeContext } from "@/server/auth/current-employee";
+import { redirect } from "next/navigation";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const context = await getCurrentEmployeeContext();
+  if (!context.employeeId) {
+    redirect("/login?session=expired");
+  }
 
   return (
     <AdminShell

@@ -17,6 +17,16 @@ describe("session calculations", () => {
     expect(billable).toBe(75 * 60);
   });
 
+  it("freezes billable time through an open pause", () => {
+    const billable = calculateBillableSeconds({
+      startedAt: new Date("2026-07-23T10:00:00.000Z"),
+      endedAt: new Date("2026-07-23T14:00:00.000Z"),
+      pauses: [{ pausedAt: new Date("2026-07-23T12:00:00.000Z"), resumedAt: null }]
+    });
+
+    expect(billable).toBe(2 * 60 * 60);
+  });
+
   it("prices partial play by rounding up to the next 30 minute block", () => {
     const amount = calculateTableCharge({
       billableSeconds: 61 * 60,
@@ -27,13 +37,13 @@ describe("session calculations", () => {
     expect(amount).toBe(700);
   });
 
-  it("prices table play by actual minutes from an hourly rate", () => {
+  it("prices table play by actual elapsed time and rounds up to whole rupees", () => {
     const amount = calculateMinuteBasedTableCharge({
       billableSeconds: 15 * 60,
       hourlyRate: 350
     });
 
-    expect(amount).toBe(87.5);
+    expect(amount).toBe(88);
   });
 
   describe("rate snapshot behavior", () => {

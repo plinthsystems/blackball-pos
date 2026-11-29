@@ -5,6 +5,7 @@ const mockBillFindMany = vi.fn();
 const mockBillCount = vi.fn();
 const mockEmployeeFindMany = vi.fn();
 const mockTableFindMany = vi.fn();
+const mockCustomerFindMany = vi.fn();
 
 vi.mock("@/server/db/prisma", () => ({
   prisma: {
@@ -17,6 +18,9 @@ vi.mock("@/server/db/prisma", () => ({
     },
     clubTable: {
       findMany: mockTableFindMany
+    },
+    customer: {
+      findMany: mockCustomerFindMany
     }
   }
 }));
@@ -57,6 +61,7 @@ describe("getBillingPageData", () => {
           { id: "item_1", nameSnapshot: "Tea", category: "FOOD", quantity: 2, unitPriceAmount: 30, lineTotalAmount: 60 },
           { id: "item_2", nameSnapshot: "Water Bottle", category: "BEVERAGES", quantity: 2, unitPriceAmount: 20, lineTotalAmount: 40 }
         ],
+        payments: [],
         session: {
           table: { number: "P1" },
           customer: { name: "Riya Shah", phone: "9876543210" },
@@ -64,13 +69,17 @@ describe("getBillingPageData", () => {
           startedAt: new Date("2026-01-15T10:00:00Z"),
           actualEndAt: new Date("2026-01-15T11:30:00Z"),
           plannedEndAt: new Date("2026-01-15T11:00:00Z"),
-          status: "COMPLETED"
+          hourlyRateSnapshot: 400,
+          billableSecondsSnapshot: 5400,
+          status: "COMPLETED",
+          pauses: []
         }
       }
     ]);
     mockBillCount.mockResolvedValue(1);
     mockEmployeeFindMany.mockResolvedValue([]);
     mockTableFindMany.mockResolvedValue([]);
+    mockCustomerFindMany.mockResolvedValue([{ id: "customer_riya" }]);
 
     const result = await getBillingPageData("biz_1", {}, mockContext);
 
@@ -79,6 +88,8 @@ describe("getBillingPageData", () => {
     expect(result.records[0].totalAmount).toBe(315);
     expect(result.records[0].tableAmount).toBe(175);
     expect(result.records[0].itemTotal).toBe(140);
+    expect(result.records[0].tableDurationMinutes).toBe(90);
+    expect(result.records[0].tableHourlyRate).toBe(400);
     expect(result.records[0].tableNumber).toBe("P1");
     expect(result.records[0].customerName).toBe("Riya Shah");
     expect(result.records[0].assignedStaffName).toBe("Aarav Manager");
@@ -86,6 +97,70 @@ describe("getBillingPageData", () => {
     expect(result.records[0].items[0].name).toBe("Tea");
     expect(result.records[0].items[0].lineTotal).toBe(60);
     expect(result.total).toBe(1);
+  });
+
+  it("searches bills by customer, table, item and receipt label", async () => {
+    mockBillFindMany.mockResolvedValue([]);
+    mockBillCount.mockResolvedValue(0);
+    mockEmployeeFindMany.mockResolvedValue([]);
+    mockTableFindMany.mockResolvedValue([]);
+
+    await getBillingPageData("biz_1", { search: "Riya" }, mockContext);
+
+    expect(mockBillFindMany.mock.calls[0]?.[0].where.AND[0].OR).toEqual([
+      { label: { contains: "Riya", mode: "insensitive" } },
+      { session: { is: { customerId: { in: ["customer_riya"] } } } },
+      { session: { is: { table: { is: { number: { contains: "Riya", mode: "insensitive" } } } } } },
+      { items: { some: { nameSnapshot: { contains: "Riya", mode: "insensitive" } } } }
+    ]);
+  });
+
+  it("includes live table time in an open session bill using the saved hourly rate", async () => {
+    mockBillFindMany.mockResolvedValue([
+      {
+        id: "open_session_bill",
+        label: "Bill 1",
+        kind: "SESSION",
+        status: "OPEN",
+        openedAt: new Date("2026-01-15T10:00:00Z"),
+        closedAt: null,
+        tableAmountSnapshot: 0,
+        itemTotalAmountSnapshot: 0,
+        totalAmountSnapshot: 0,
+        items: [{ id: "item_1", nameSnapshot: "Tea", category: "FOOD", quantity: 1, unitPriceAmount: 60, lineTotalAmount: 60 }],
+        payments: [],
+        session: {
+          table: { number: "Royal Snooker 1" },
+          customer: null,
+          assignedEmployee: { name: "Aarav Manager" },
+          startedAt: new Date("2026-01-15T10:00:00Z"),
+          actualEndAt: null,
+          plannedEndAt: new Date("2026-01-15T12:00:00Z"),
+          hourlyRateSnapshot: 400,
+          billableSecondsSnapshot: 0,
+          status: "ACTIVE",
+          pauses: []
+        }
+      }
+    ]);
+    mockBillCount.mockResolvedValue(1);
+    mockEmployeeFindMany.mockResolvedValue([]);
+    mockTableFindMany.mockResolvedValue([]);
+
+    const result = await getBillingPageData(
+      "biz_1",
+      {},
+      mockContext,
+      new Date("2026-01-15T11:30:00Z")
+    );
+
+    expect(result.records[0]).toMatchObject({
+      tableDurationMinutes: 90,
+      tableHourlyRate: 400,
+      tableAmount: 600,
+      itemTotal: 60,
+      totalAmount: 660
+    });
   });
 
   it("filters by status when provided", async () => {
@@ -148,7 +223,7 @@ describe("getBillingPageData", () => {
         where: expect.objectContaining({
           openedAt: expect.objectContaining({
             gte: expect.any(Date),
-            lte: expect.any(Date)
+            lt: expect.any(Date)
           })
         })
       })
@@ -173,9 +248,10 @@ describe("getBillingPageData", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           status: "CLOSED",
-          session: {
-            some: { assignedEmployeeId: "user_emp" }
-          }
+          OR: [
+            { kind: "COUNTER" },
+            { session: { is: { assignedEmployeeId: "user_emp" } } }
+          ]
         })
       })
     );
@@ -195,14 +271,8 @@ describe("getBillingPageData", () => {
 
     const result = await getBillingPageData("biz_1", {}, mockContext);
 
-    expect(result.staffOptions).toEqual([
-      { id: "emp_1", name: "Aarav" },
-      { id: "emp_2", name: "Riya" }
-    ]);
-    expect(result.tables).toEqual([
-      { id: "tbl_1", number: "P1" },
-      { id: "tbl_2", number: "S1" }
-    ]);
+    expect(result.staffOptions).toEqual([]);
+    expect(result.tables).toEqual([]);
   });
 
   it("paginates results with skip and take", async () => {
