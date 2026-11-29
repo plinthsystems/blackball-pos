@@ -85,6 +85,14 @@ describe("middleware", () => {
       expect(response.status).toBe(200);
     });
 
+    it("allows an authenticated user to open the change-password page", async () => {
+      const response = await middleware(
+        makeRequest("/change-password", { auth_session: tokenFor() })
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+    });
+
     it("treats a tampered token as unauthenticated", async () => {
       const [payloadBase64, signature] = tokenFor().split(".");
       const tamperedPayload = Buffer.from(
@@ -105,6 +113,13 @@ describe("middleware", () => {
         makeRequest("/login", { auth_session: tokenFor({ accountType: "STORE_OWNER" }) })
       );
       expect(response.headers.get("location")).toBe("http://localhost:3000/dashboard");
+    });
+
+    it("allows a revoked session to reach the login form", async () => {
+      const response = await middleware(
+        makeRequest("/login?session=expired", { auth_session: tokenFor() })
+      );
+      expect(response.status).toBe(200);
     });
 
     it("redirects a store account to /live-tables", async () => {

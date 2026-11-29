@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { prisma } from "@/server/db/prisma";
+import { verifySessionToken } from "./auth-service";
 
 export type AccountType = "PLATFORM_ADMIN" | "HQ_ADMIN" | "STORE_OWNER" | "MANAGER" | "STORE_USER";
 
@@ -76,6 +77,7 @@ type BusinessAccessSummary = {
 
 type EmployeeWithTenantAccess = {
   id: string;
+  updatedAt?: Date;
   businessId: string | null;
   organizationId: string | null;
   franchiseeId: string | null;
@@ -117,6 +119,12 @@ type EmployeeWithTenantAccess = {
   }>;
 };
 
+type RequestIdentity = {
+  tenantSlug: string | null;
+  email: string | null;
+  sessionCreatedAt: number | null;
+};
+
 const defaultBranding = {
   appName: "Black Ball",
   logoInitials: "BB",
@@ -137,6 +145,7 @@ export const getCurrentEmployeeContext = cache(async function getCurrentEmployee
     },
     select: {
       id: true,
+      updatedAt: true,
       businessId: true,
       organizationId: true,
       franchiseeId: true,
@@ -183,6 +192,13 @@ export const getCurrentEmployeeContext = cache(async function getCurrentEmployee
   });
 
   if (employee) {
+    if (
+      identity.sessionCreatedAt !== null &&
+      employee.updatedAt &&
+      employee.updatedAt.getTime() > identity.sessionCreatedAt
+    ) {
+      return buildDeniedContext();
+    }
     return buildCurrentEmployeeContext(employee as unknown as EmployeeWithTenantAccess, identity.tenantSlug);
   }
 
@@ -318,11 +334,9 @@ function compactBusiness(business: EmployeeWithTenantAccess["business"]): Busine
   }];
 }
 
-import { verifySessionToken } from "./auth-service";
-
 const isProduction = () => process.env.NODE_ENV === "production";
 
-async function getRequestIdentity() {
+async function getRequestIdentity(): Promise<RequestIdentity> {
   // Production: identity ONLY from a cryptographically verified session token.
   // Request headers / demo cookies / env fallbacks are NEVER trusted in production.
   try {
@@ -335,11 +349,12 @@ async function getRequestIdentity() {
 
     if (isProduction()) {
       if (!sessionPayload) {
-        return { tenantSlug: null, email: null };
+        return { tenantSlug: null, email: null, sessionCreatedAt: null };
       }
       return {
         tenantSlug: sessionPayload.storeSlug ?? null,
-        email: sessionPayload.email
+        email: sessionPayload.email,
+        sessionCreatedAt: sessionPayload.createdAt
       };
     }
 
@@ -375,15 +390,17 @@ async function getRequestIdentity() {
 
     return {
       tenantSlug: requestHeaders.get("x-tenant-slug") ?? cookieStoreSlug ?? urlStoreSlug ?? tenantSlug,
-      email: requestHeaders.get("x-user-email") ?? cookieEmail ?? defaultEmail
+      email: requestHeaders.get("x-user-email") ?? cookieEmail ?? defaultEmail,
+      sessionCreatedAt: sessionPayload?.createdAt ?? null
     };
   } catch {
     if (isProduction()) {
-      return { tenantSlug: null, email: null };
+      return { tenantSlug: null, email: null, sessionCreatedAt: null };
     }
     return {
       tenantSlug: process.env.BLACKBALL_TENANT_SLUG ?? "the-nine",
-      email: process.env.BLACKBALL_USER_EMAIL ?? process.env.THE_NINE_ADMIN_EMAIL ?? "admin@thenine.local"
+      email: process.env.BLACKBALL_USER_EMAIL ?? process.env.THE_NINE_ADMIN_EMAIL ?? "admin@thenine.local",
+      sessionCreatedAt: null
     };
   }
 }

@@ -37,7 +37,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/favicon")
   ) {
     // If visiting /login while authenticated, redirect to role dashboard
-    if (pathname === "/login" && isAuthenticated && !pathname.startsWith("/api")) {
+    const isExpiredSessionEntry = request.nextUrl.searchParams.get("session") === "expired";
+    if (pathname === "/login" && isAuthenticated && !isExpiredSessionEntry && !pathname.startsWith("/api")) {
       const accountType = tokenPayload?.accountType;
       const isPlatformAdmin = accountType === "PLATFORM_ADMIN" || (!isProduction() && Boolean(demoEmail?.includes("platform.") || demoEmail?.startsWith("platform@")));
       const isHq = accountType === "HQ_ADMIN" || (!isProduction() && Boolean(demoEmail?.includes("hq.")));
@@ -57,11 +58,6 @@ export async function middleware(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return NextResponse.redirect(new URL("/login", request.url));
-  }
-
-  if (pathname.startsWith("/change-password")) {
-    const destination = getDefaultRouteForAccountType(tokenPayload?.accountType ?? "STORE_OWNER");
-    return NextResponse.redirect(new URL(destination, request.url));
   }
 
   // 2. AUTHORIZATION GUARD: Enforce role-based access for Platform/HQ routes
