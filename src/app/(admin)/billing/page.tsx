@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const filterSchema = z.object({
   status: z.enum(["ALL", "OPEN", "CLOSED", "CANCELLED"]).optional().default("ALL"),
-  kind: z.enum(["ALL", "SESSION", "COUNTER"]).optional().default("ALL"),
+  kind: z.enum(["ALL", "SESSION", "COUNTER", "DUE"]).optional().default("ALL"),
   category: z.enum(["ALL", "FOOD", "CIGARETTES", "BEVERAGES"]).optional().default("ALL"),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),

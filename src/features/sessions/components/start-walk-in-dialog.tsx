@@ -67,10 +67,10 @@ export function StartWalkInDialog({
           </Field>
           {gameType !== "PS5" ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Player 1" error={errors.playerOneName?.message}>
+              <Field label="Player 1 (optional)" error={errors.playerOneName?.message}>
                 <input {...textInputProps()} {...register("playerOneName")} placeholder="First player" />
               </Field>
-              <Field label="Player 2" error={errors.playerTwoName?.message}>
+              <Field label="Player 2 (optional)" error={errors.playerTwoName?.message}>
                 <input {...textInputProps()} {...register("playerTwoName")} placeholder="Second player" />
               </Field>
             </div>

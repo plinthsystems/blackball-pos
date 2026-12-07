@@ -104,7 +104,11 @@ async function buildWhereClause(
     where.status = filters.status;
   }
   if (filters.kind && filters.kind !== "ALL") {
-    where.kind = filters.kind;
+    if (filters.kind === "DUE") {
+      where.paymentStatus = { in: ["UNPAID", "PARTIAL"] };
+    } else {
+      where.kind = filters.kind;
+    }
   }
   if (filters.dateFrom || filters.dateTo) {
     where.openedAt = {

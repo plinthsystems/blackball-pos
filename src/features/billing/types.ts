@@ -93,7 +93,7 @@ export type BillingFilters = {
   dateFrom?: string | null;
   dateTo?: string | null;
   status?: BillingStatus | "ALL";
-  kind?: BillingKind | "ALL";
+  kind?: BillingKind | "DUE" | "ALL";
   category?: ProductCategory | "ALL";
   staffId?: string | null;
   tableId?: string | null;

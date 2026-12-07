@@ -31,8 +31,9 @@ describe("BillingFilters", () => {
     expect(screen.getByRole("button", { name: "30 days" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All time" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All bills" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Table time" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Counter" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Table time" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Counter bills" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Due" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
 
@@ -46,9 +47,9 @@ describe("BillingFilters", () => {
   it("updates the URL with the selected bill type", () => {
     render(<BillingFilters />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Table time" }));
+    fireEvent.click(screen.getByRole("button", { name: "Due" }));
 
-    expect(mockPush).toHaveBeenCalledWith("/billing?kind=SESSION");
+    expect(mockPush).toHaveBeenCalledWith("/billing?kind=DUE");
   });
 
   it("searches bills by customer, table or item name", () => {

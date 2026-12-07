@@ -63,8 +63,8 @@ describe("StartWalkInDialog", () => {
 
     render(<StartWalkInDialog tableId="pool_1" tableNumber="Pool 1" gameType="POOL" open onOpenChange={() => undefined} />);
 
-    await user.type(screen.getByLabelText("Player 1"), "Ajinkya");
-    await user.type(screen.getByLabelText("Player 2"), "Rahul");
+    await user.type(screen.getByLabelText("Player 1 (optional)"), "Ajinkya");
+    await user.type(screen.getByLabelText("Player 2 (optional)"), "Rahul");
     await user.click(screen.getByRole("button", { name: "Start session" }));
 
     expect(actions.startWalkInSessionAction).toHaveBeenCalledWith(expect.objectContaining({

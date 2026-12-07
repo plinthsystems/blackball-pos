@@ -14,8 +14,8 @@ const DATE_RANGES = [
 
 const BILL_KINDS = [
   { value: "ALL", label: "All bills" },
-  { value: "SESSION", label: "Table time" },
-  { value: "COUNTER", label: "Counter" }
+  { value: "COUNTER", label: "Counter bills" },
+  { value: "DUE", label: "Due" }
 ] as const;
 
 type DateRange = (typeof DATE_RANGES)[number]["value"];

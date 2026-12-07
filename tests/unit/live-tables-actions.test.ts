@@ -238,13 +238,15 @@ describe("startWalkInSessionAction", () => {
     expect(result).toEqual({ ok: false, message: "Hourly rate was not found for this station." });
   });
 
-  it("requires both player names for a Pool match", async () => {
+  it("starts a Pool match without player names", async () => {
     mocks.prisma.clubTable.findFirst.mockResolvedValue({ gameType: "POOL", pricingGroup: "standard" });
+    mocks.prisma.tablePricing.findUnique.mockResolvedValue({ priceAmount: 180 });
 
     const result = await startWalkInSessionAction({ tableId: "t1", durationMinutes: 60, playerOneName: "Ajinkya" });
 
-    expect(result).toEqual({ ok: false, message: "Enter both player names before starting this match." });
-    expect(mocks.prisma.tablePricing.findUnique).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: true, message: "Session started." });
+    const sessionInput = mocks.sessionService.startWalkInSession.mock.calls[0]?.[0];
+    expect(sessionInput).not.toHaveProperty("players");
   });
 
   it("maps a DomainError from the session service to ok:false", async () => {

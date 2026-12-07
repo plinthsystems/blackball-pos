@@ -198,6 +198,23 @@ describe("getBillingPageData", () => {
     );
   });
 
+  it("filters due bills to unpaid and partially paid records", async () => {
+    mockBillFindMany.mockResolvedValue([]);
+    mockBillCount.mockResolvedValue(0);
+    mockEmployeeFindMany.mockResolvedValue([]);
+    mockTableFindMany.mockResolvedValue([]);
+
+    await getBillingPageData("biz_1", { kind: "DUE" }, mockContext);
+
+    expect(mockBillFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          paymentStatus: { in: ["UNPAID", "PARTIAL"] }
+        })
+      })
+    );
+  });
+
   it("filters by category", async () => {
     mockBillFindMany.mockResolvedValue([]);
     mockBillCount.mockResolvedValue(0);

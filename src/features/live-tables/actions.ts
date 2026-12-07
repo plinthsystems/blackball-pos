@@ -75,9 +75,6 @@ export async function startWalkInSessionAction(input: unknown): Promise<ActionRe
     if (!table) {
       throw new DomainError("TABLE_NOT_AVAILABLE", "This table is not available for a new session.");
     }
-    if (table.gameType !== "PS5" && (!parsed.playerOneName || !parsed.playerTwoName)) {
-      throw new DomainError("PLAYERS_REQUIRED", "Enter both player names before starting this match.");
-    }
     const ps5MemberCount = table.gameType === "PS5" ? parsed.ps5MemberCount ?? 1 : null;
     const players = table.gameType === "PS5"
       ? undefined
