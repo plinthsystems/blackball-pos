@@ -24,6 +24,7 @@ import {
   endSessionSchema,
   extendSessionSchema,
   removeBillItemSchema,
+  recordSessionPlayerPaymentSchema,
   sessionControlSchema,
   updateBillItemQuantitySchema,
   startCounterBillSchema,
@@ -674,6 +675,86 @@ export async function recordBillPaymentAction(input: unknown): Promise<ActionRes
     revalidatePath("/billing");
     revalidatePath("/dashboard");
     return { ok: true, message: result.isPaid ? "Payment recorded. Bill is paid." : `Payment recorded. ${formatActionMoney(result.balance)} remains due.` };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function recordSessionPlayerPaymentAction(input: unknown): Promise<ActionResult> {
+  try {
+    const context = await getCurrentEmployeeContext();
+    requirePermission(context, "bills.manage");
+    const parsed = recordSessionPlayerPaymentSchema.parse(input);
+    const cashAmount = roundMoney(parsed.cashAmount);
+    const upiAmount = roundMoney(parsed.upiAmount);
+    const paymentAmount = roundMoney(cashAmount + upiAmount);
+    if (paymentAmount <= 0) throw new DomainError("INVALID_PAYMENT", "Enter a cash or UPI amount.");
+
+    const result = await prisma.$transaction(async (tx) => {
+      const player = await tx.sessionPlayer.findFirst({
+        where: { id: parsed.playerId, sessionId: parsed.sessionId, session: { businessId: context.businessId } },
+        select: { id: true, name: true }
+      });
+      if (!player) throw new DomainError("PLAYER_NOT_IN_SESSION", "The selected player is not part of this session.");
+
+      const bills = await tx.bill.findMany({
+        where: { businessId: context.businessId, sessionId: parsed.sessionId, status: "CLOSED", loserPlayerId: player.id },
+        orderBy: [{ frameNumber: "asc" }, { closedAt: "asc" }],
+        select: {
+          id: true,
+          totalAmountSnapshot: true,
+          paymentStatus: true,
+          payments: { select: { amount: true } }
+        }
+      });
+      const balances = bills.map((bill) => {
+        const total = Number(bill.totalAmountSnapshot);
+        const paid = bill.paymentStatus === "PAID" && bill.payments.length === 0
+          ? total
+          : roundMoney(bill.payments.reduce((sum, payment) => sum + Number(payment.amount), 0));
+        return { bill, balance: roundMoney(Math.max(0, total - paid)), paid };
+      }).filter((entry) => entry.balance > 0);
+      const totalBalance = roundMoney(balances.reduce((sum, entry) => sum + entry.balance, 0));
+      if (paymentAmount > totalBalance + 0.001) {
+        throw new DomainError("PAYMENT_EXCEEDS_BALANCE", `Payment is greater than ${player.name}'s remaining balance of ${formatActionMoney(totalBalance)}.`);
+      }
+
+      let remainingCash = cashAmount;
+      let remainingUpi = upiAmount;
+      for (const entry of balances) {
+        const cashForBill = roundMoney(Math.min(remainingCash, entry.balance));
+        remainingCash = roundMoney(remainingCash - cashForBill);
+        const upiForBill = roundMoney(Math.min(remainingUpi, entry.balance - cashForBill));
+        remainingUpi = roundMoney(remainingUpi - upiForBill);
+        const paymentRows = [
+          ...(cashForBill > 0 ? [{ businessId: context.businessId, billId: entry.bill.id, method: "CASH" as const, amount: cashForBill }] : []),
+          ...(upiForBill > 0 ? [{ businessId: context.businessId, billId: entry.bill.id, method: "UPI" as const, amount: upiForBill }] : [])
+        ];
+        if (paymentRows.length > 0) {
+          await tx.billPayment.createMany({ data: paymentRows });
+        }
+        const billPaidAfter = roundMoney(entry.paid + cashForBill + upiForBill);
+        await tx.bill.update({
+          where: { id: entry.bill.id },
+          data: { paymentStatus: billPaidAfter >= Number(entry.bill.totalAmountSnapshot) - 0.001 ? "PAID" : "PARTIAL" }
+        });
+        if (remainingCash <= 0 && remainingUpi <= 0) break;
+      }
+
+      return {
+        playerName: player.name,
+        remainingBalance: roundMoney(totalBalance - paymentAmount)
+      };
+    }, { isolationLevel: "Serializable" });
+
+    revalidatePath("/billing");
+    revalidatePath("/dashboard");
+    return {
+      ok: true,
+      message: result.remainingBalance > 0
+        ? `Payment recorded for ${result.playerName}. ${formatActionMoney(result.remainingBalance)} remains due.`
+        : `Payment recorded for ${result.playerName}. Balance is fully paid.`
+    };
   } catch (error) {
     return actionError(error);
   }

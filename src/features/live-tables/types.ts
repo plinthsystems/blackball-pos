@@ -23,6 +23,10 @@ export type LiveBillSummary = {
   grandTotal: number;
 };
 
+export type LiveSessionSummary = LiveBillSummary & {
+  tableDurationSeconds: number;
+};
+
 export type BillLineItem = {
   id: string;
   name: string;
@@ -75,6 +79,7 @@ export type LiveTableCardData = {
     hourlyRateSnapshot: number;
     billEstimate: number;
     billSummary: LiveBillSummary;
+    sessionSummary?: LiveSessionSummary;
     currentBill: LiveBillData | null;
     players?: SessionPlayerSummary[];
     playerTotals?: SessionPlayerTotal[];

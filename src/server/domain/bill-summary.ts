@@ -12,6 +12,10 @@ export type BillSummary = {
   grandTotal: number;
 };
 
+export type TimedBillSummary = BillSummary & {
+  tableDurationSeconds: number;
+};
+
 export function summarizeBill({
   tableAmount,
   items
@@ -47,6 +51,30 @@ export function summarizeBill({
 }
 
 export const summarizeSessionBill = summarizeBill;
+
+export function combineBillSummaries(summaries: TimedBillSummary[]): TimedBillSummary {
+  return summaries.reduce<TimedBillSummary>((total, summary) => ({
+    tableAmount: roundMoney(total.tableAmount + summary.tableAmount),
+    categoryTotals: {
+      FOOD: roundMoney(total.categoryTotals.FOOD + summary.categoryTotals.FOOD),
+      CIGARETTES: roundMoney(total.categoryTotals.CIGARETTES + summary.categoryTotals.CIGARETTES),
+      BEVERAGES: roundMoney(total.categoryTotals.BEVERAGES + summary.categoryTotals.BEVERAGES)
+    },
+    discountAmount: roundMoney(total.discountAmount + summary.discountAmount),
+    itemSubtotal: roundMoney(total.itemSubtotal + summary.itemSubtotal),
+    itemTotal: roundMoney(total.itemTotal + summary.itemTotal),
+    grandTotal: roundMoney(total.grandTotal + summary.grandTotal),
+    tableDurationSeconds: total.tableDurationSeconds + summary.tableDurationSeconds
+  }), {
+    tableAmount: 0,
+    categoryTotals: { FOOD: 0, CIGARETTES: 0, BEVERAGES: 0 },
+    discountAmount: 0,
+    itemSubtotal: 0,
+    itemTotal: 0,
+    grandTotal: 0,
+    tableDurationSeconds: 0
+  });
+}
 
 export function calculateBillSegmentTableAmount({
   startedAt,

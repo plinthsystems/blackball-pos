@@ -312,6 +312,73 @@ describe("getBillingPageData", () => {
     });
   });
 
+  it("groups multiple frame bills from one session into one billing record", async () => {
+    const session = {
+      table: { number: "P1" },
+      customer: null,
+      assignedEmployee: { name: "Aarav Manager" },
+      startedAt: new Date("2026-01-15T10:00:00Z"),
+      actualEndAt: new Date("2026-01-15T10:02:00Z"),
+      plannedEndAt: new Date("2026-01-15T12:00:00Z"),
+      hourlyRateSnapshot: 240,
+      billableSecondsSnapshot: 120,
+      status: "COMPLETED",
+      pauses: [],
+      players: [
+        { id: "player_1", name: "Ajinkya", position: 1 },
+        { id: "player_2", name: "Ajay", position: 2 }
+      ],
+      bills: [
+        { loserPlayerId: "player_1", totalAmountSnapshot: 4, loserPlayer: { name: "Ajinkya" } },
+        { loserPlayerId: "player_2", totalAmountSnapshot: 4, loserPlayer: { name: "Ajay" } }
+      ]
+    };
+
+    const makeFrame = (id: string, frameNumber: number, loserPlayerId: string, loserPlayerName: string, openedAt: string, closedAt: string) => ({
+      id,
+      sessionId: "session_pool",
+      label: `Bill ${frameNumber}`,
+      kind: "SESSION" as const,
+      status: "CLOSED" as const,
+      paymentStatus: "UNPAID" as const,
+      openedAt: new Date(openedAt),
+      closedAt: new Date(closedAt),
+      frameNumber,
+      loserPlayerId,
+      loserPlayer: { name: loserPlayerName },
+      tableAmountSnapshot: 4,
+      itemTotalAmountSnapshot: 0,
+      totalAmountSnapshot: 4,
+      items: [],
+      payments: [],
+      session
+    });
+
+    mockBillFindMany.mockResolvedValue([
+      makeFrame("frame_1", 1, "player_1", "Ajinkya", "2026-01-15T10:00:00Z", "2026-01-15T10:01:00Z"),
+      makeFrame("frame_2", 2, "player_2", "Ajay", "2026-01-15T10:01:00Z", "2026-01-15T10:02:00Z")
+    ]);
+    mockBillCount.mockResolvedValue(2);
+
+    const result = await getBillingPageData("biz_1", {}, mockContext);
+
+    expect(result.total).toBe(1);
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0]).toMatchObject({
+      totalAmount: 8,
+      tableAmount: 8,
+      tableDurationSeconds: 120,
+      frames: [
+        { frameNumber: 1, loserPlayerName: "Ajinkya", totalAmount: 4 },
+        { frameNumber: 2, loserPlayerName: "Ajay", totalAmount: 4 }
+      ],
+      playerTotals: [
+        { playerId: "player_1", name: "Ajinkya", lostFrames: 1, dueAmount: 4 },
+        { playerId: "player_2", name: "Ajay", lostFrames: 1, dueAmount: 4 }
+      ]
+    });
+  });
+
   it("returns staff and table options for filters", async () => {
     mockBillFindMany.mockResolvedValue([]);
     mockBillCount.mockResolvedValue(0);
@@ -330,7 +397,7 @@ describe("getBillingPageData", () => {
     expect(result.tables).toEqual([]);
   });
 
-  it("paginates results with skip and take", async () => {
+  it("paginates grouped billing records after session aggregation", async () => {
     mockBillFindMany.mockResolvedValue([]);
     mockBillCount.mockResolvedValue(100);
     mockEmployeeFindMany.mockResolvedValue([]);
@@ -338,11 +405,7 @@ describe("getBillingPageData", () => {
 
     await getBillingPageData("biz_1", { page: 2, pageSize: 10 }, mockContext);
 
-    expect(mockBillFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        skip: 10,
-        take: 10
-      })
-    );
+    expect(mockBillFindMany.mock.calls[0]?.[0].skip).toBeUndefined();
+    expect(mockBillFindMany.mock.calls[0]?.[0].take).toBeUndefined();
   });
 });

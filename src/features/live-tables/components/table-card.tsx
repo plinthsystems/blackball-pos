@@ -58,6 +58,7 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
   const [billDetailsOpen, setBillDetailsOpen] = useState(false);
   const session = table.status === "OCCUPIED" ? table.currentSession : null;
   const bill = session?.currentBill ?? null;
+  const sessionSummary = session?.sessionSummary ?? (session ? { ...session.billSummary, tableDurationSeconds: session.elapsedSeconds } : null);
   const sessionRate = session?.hourlyRateSnapshot ?? table.hourlyRate;
   const stationRateLabel =
     table.gameType === "PS5" && session?.ps5MemberCount
@@ -126,12 +127,13 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
                 <span className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">{bill?.label ?? "Current bill"}</span>
                 <div className="text-right">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-lime-200/70">Total so far</p>
-                  <strong className="text-xl text-white">{formatMoney(session.billSummary.grandTotal)}</strong>
+                  <strong className="text-xl text-white">{formatMoney(sessionSummary?.grandTotal ?? 0)}</strong>
                 </div>
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-700/70 pt-2 text-xs text-slate-400">
-                <span>Table time <strong className="text-slate-200">{formatMoney(session.billSummary.tableAmount)}</strong></span>
-                <span>Items <strong className="text-slate-200">{formatMoney(session.billSummary.itemSubtotal ?? session.billSummary.itemTotal)}</strong></span>
+                <span>Table time <strong className="text-slate-200">{formatDuration(sessionSummary?.tableDurationSeconds ?? 0)}</strong></span>
+                <span>Table charge <strong className="text-slate-200">{formatMoney(sessionSummary?.tableAmount ?? 0)}</strong></span>
+                <span>Items <strong className="text-slate-200">{formatMoney(sessionSummary?.itemTotal ?? 0)}</strong></span>
               </div>
               <button
                 type="button"
@@ -144,7 +146,8 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
               {billDetailsOpen ? (
                 <div className="mt-3 space-y-3 border-t border-slate-700/70 pt-3">
                   <div className="grid grid-cols-2 gap-2">
-                    <BillMetric label="Station" amount={session.billSummary.tableAmount} />
+                    <BillMetric label="Current frame table" amount={session.billSummary.tableAmount} />
+                    <BillMetric label="Match table charge" amount={sessionSummary?.tableAmount ?? 0} />
                     {billCategories.map((category) => (
                       <BillMetric key={category} label={billCategoryLabels[category]} amount={session.billSummary.categoryTotals[category]} />
                     ))}
@@ -248,4 +251,13 @@ function BillMetric({ label, amount }: { label: string; amount: number }) {
       <strong className="text-sm text-white">{formatMoney(amount)}</strong>
     </div>
   );
+}
+
+function formatDuration(totalSeconds: number): string {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m ${String(seconds).padStart(2, "0")}s`;
+  if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+  return `${seconds}s`;
 }

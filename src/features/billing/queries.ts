@@ -3,6 +3,7 @@ import type {
   BillingFilters,
   BillingPageData,
   BillingRecord,
+  BillingFrameRecord,
   BillingStatus,
   BillingKind,
   ProductCategory
@@ -26,12 +27,10 @@ export async function getBillingPageData(
 
   const whereClause = await buildWhereClause(businessId, filters, context.accountType, context.employeeId);
 
-  const [bills, totalCount, products] = await Promise.all([
+  const [bills, products] = await Promise.all([
     prisma.bill.findMany({
       where: whereClause,
       orderBy: { openedAt: "desc" },
-      skip,
-      take: pageSize,
       include: {
         items: {
           orderBy: { createdAt: "asc" },
@@ -67,6 +66,8 @@ export async function getBillingPageData(
               select: {
                 loserPlayerId: true,
                 totalAmountSnapshot: true,
+                paymentStatus: true,
+                payments: { select: { id: true, method: true, amount: true, createdAt: true } },
                 loserPlayer: { select: { name: true } }
               }
             }
@@ -74,15 +75,15 @@ export async function getBillingPageData(
         }
       }
     }),
-    prisma.bill.count({ where: whereClause }),
     getProductOptions(businessId)
   ]);
 
-  const records = bills.map((bill) => mapBillToRecord(bill, now));
+  const groupedRecords = combineSessionRecords(bills.map((bill) => mapBillToRecord(bill, now)), now);
+  const records = groupedRecords.slice(skip, skip + pageSize);
 
   return {
     records,
-    total: totalCount,
+    total: groupedRecords.length,
     filters,
     staffOptions: [],
     tables: [],
@@ -158,6 +159,7 @@ async function buildWhereClause(
 
 function mapBillToRecord(bill: {
   id: string;
+  sessionId: string | null;
   label: string | null;
   kind: BillingKind;
   status: BillingStatus;
@@ -192,7 +194,13 @@ function mapBillToRecord(bill: {
     status: string;
     pauses: Array<{ pausedAt: Date; resumedAt: Date | null }>;
     players?: Array<{ id: string; name: string; position: number }>;
-    bills?: Array<{ loserPlayerId: string | null; totalAmountSnapshot: unknown; loserPlayer: { name: string } | null }>;
+    bills?: Array<{
+      loserPlayerId: string | null;
+      totalAmountSnapshot: unknown;
+      paymentStatus?: "UNPAID" | "PARTIAL" | "PAID";
+      payments?: Array<{ id: string; method: "CASH" | "CARD" | "UPI" | "SPLIT"; amount: unknown; createdAt: Date }>;
+      loserPlayer: { name: string } | null;
+    }>;
   } | null;
 }, now: Date): BillingRecord {
   const tableNumber = bill.session?.table?.number ?? null;
@@ -247,16 +255,33 @@ function mapBillToRecord(bill: {
   const paidAmount = bill.paymentStatus === "PAID" && payments.length === 0 ? totalAmount : recordedPaidAmount;
   const playerTotals = bill.session?.players?.map((player) => {
     const lostBills = (bill.session?.bills ?? []).filter((frameBill) => frameBill.loserPlayerId === player.id);
+    const dueAmount = roundMoney(lostBills.reduce((sum, frameBill) => sum + Number(frameBill.totalAmountSnapshot), 0));
+    const paidAmount = roundMoney(lostBills.reduce((sum, frameBill) => {
+      const payments = frameBill.payments ?? [];
+      if (frameBill.paymentStatus === "PAID" && payments.length === 0) return sum + Number(frameBill.totalAmountSnapshot);
+      return sum + payments.reduce((paid, payment) => paid + Number(payment.amount), 0);
+    }, 0));
+    const remainingAmount = roundMoney(Math.max(0, dueAmount - paidAmount));
     return {
       playerId: player.id,
       name: player.name,
       lostFrames: lostBills.length,
-      dueAmount: roundMoney(lostBills.reduce((sum, frameBill) => sum + Number(frameBill.totalAmountSnapshot), 0))
+      dueAmount,
+      paidAmount,
+      remainingAmount,
+      paymentStatus: (remainingAmount <= 0 ? "PAID" : paidAmount > 0 ? "PARTIAL" : "UNPAID") as "PAID" | "PARTIAL" | "UNPAID",
+      payments: lostBills.flatMap((frameBill) => (frameBill.payments ?? []).map((payment) => ({
+        id: payment.id,
+        method: payment.method === "CASH" ? "CASH" as const : "UPI" as const,
+        amount: Number(payment.amount),
+        createdAt: payment.createdAt.toISOString()
+      })))
     };
   });
 
   return {
     id: bill.id,
+    sessionId: bill.sessionId,
     label: bill.label ?? "Bill",
     kind: bill.kind,
     status: bill.status,
@@ -292,8 +317,99 @@ function mapBillToRecord(bill: {
     loserPlayerId: bill.loserPlayerId ?? null,
     loserPlayerName: bill.loserPlayer?.name ?? null,
     players: bill.session?.players,
-    playerTotals
+    playerTotals,
+    frames: bill.kind === "SESSION" ? [{
+      id: bill.id,
+      frameNumber: bill.frameNumber ?? null,
+      openedAt: billStartedAt.toISOString(),
+      closedAt: bill.closedAt?.toISOString() ?? null,
+      tableDurationSeconds,
+      tableAmount,
+      itemTotal,
+      totalAmount,
+      paymentStatus: bill.paymentStatus,
+      paidAmount,
+      remainingAmount: roundMoney(Math.max(0, totalAmount - paidAmount)),
+      loserPlayerId: bill.loserPlayerId ?? null,
+      loserPlayerName: bill.loserPlayer?.name ?? null,
+      payments
+    }] : []
   };
+}
+
+function combineSessionRecords(records: BillingRecord[], now: Date): BillingRecord[] {
+  const sessionGroups = new Map<string, BillingRecord[]>();
+  const combined: BillingRecord[] = [];
+
+  for (const record of records) {
+    if (!record.sessionId) {
+      combined.push(record);
+      continue;
+    }
+    const group = sessionGroups.get(record.sessionId) ?? [];
+    group.push(record);
+    sessionGroups.set(record.sessionId, group);
+  }
+
+  for (const group of sessionGroups.values()) {
+    const ordered = [...group].sort((a, b) => a.openedAt.localeCompare(b.openedAt));
+    const primary = ordered[ordered.length - 1] ?? group[0];
+    const frames = ordered.flatMap((record) => record.frames ?? []);
+    const tableAmount = roundMoney(ordered.reduce((sum, record) => sum + record.tableAmount, 0));
+    const itemTotal = roundMoney(ordered.reduce((sum, record) => sum + record.itemTotal, 0));
+    const itemSubtotal = roundMoney(ordered.reduce((sum, record) => sum + (record.itemSubtotal ?? record.itemTotal), 0));
+    const discountAmount = roundMoney(ordered.reduce((sum, record) => sum + (record.discountAmount ?? 0), 0));
+    const paidAmount = roundMoney(ordered.reduce((sum, record) => sum + (record.paidAmount ?? 0), 0));
+    const totalAmount = roundMoney(ordered.reduce((sum, record) => sum + record.totalAmount, 0));
+    const categoryMap = new Map<ProductCategory, number>();
+    for (const record of ordered) {
+      for (const category of record.categorySummaries) {
+        categoryMap.set(category.category, roundMoney((categoryMap.get(category.category) ?? 0) + category.total));
+      }
+    }
+    const categorySummaries = Array.from(categoryMap, ([category, total]) => ({ category, total }));
+    const closedAt = ordered.every((record) => record.closedAt)
+      ? ordered.reduce<string | null>((latest, record) => !latest || (record.closedAt && record.closedAt > latest) ? record.closedAt : latest, null)
+      : null;
+    const status = ordered.some((record) => record.status === "OPEN") ? "OPEN" : ordered.some((record) => record.status === "CANCELLED") ? "CANCELLED" : "CLOSED";
+    const paymentStatus = status === "OPEN"
+      ? "UNPAID"
+      : ordered.every((record) => record.paymentStatus === "PAID")
+        ? "PAID"
+        : ordered.some((record) => record.paymentStatus === "PAID" || record.paymentStatus === "PARTIAL")
+          ? "PARTIAL"
+          : "UNPAID";
+    const playerTotals = primary.playerTotals;
+
+    combined.push({
+      ...primary,
+      id: primary.id,
+      status,
+      paymentStatus,
+      openedAt: ordered[0]?.openedAt ?? primary.openedAt,
+      closedAt,
+      totalAmount,
+      tableAmount,
+      tableDurationMinutes: Math.ceil(ordered.reduce((sum, record) => sum + (record.tableDurationSeconds ?? record.tableDurationMinutes * 60), 0) / 60),
+      tableDurationSeconds: ordered.reduce((sum, record) => sum + (record.tableDurationSeconds ?? record.tableDurationMinutes * 60), 0),
+      itemTotal,
+      itemSubtotal,
+      discountAmount,
+      paidAmount,
+      remainingAmount: roundMoney(Math.max(0, totalAmount - paidAmount)),
+      payments: ordered.flatMap((record) => record.payments ?? []),
+      items: ordered.flatMap((record) => record.items),
+      categorySummaries,
+      frameNumber: null,
+      loserPlayerId: null,
+      loserPlayerName: null,
+      playerTotals,
+      frames,
+      sessionLabel: formatSessionLabel(new Date(ordered[0]?.openedAt ?? primary.openedAt), new Date(closedAt ?? now))
+    });
+  }
+
+  return combined.sort((a, b) => b.openedAt.localeCompare(a.openedAt));
 }
 
 function roundMoney(amount: number) {

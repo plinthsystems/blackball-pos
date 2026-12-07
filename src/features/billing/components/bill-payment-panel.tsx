@@ -38,7 +38,8 @@ export function BillPaymentPanel({ record }: { record: BillingRecord }) {
     <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900/70 p-4" aria-label="Bill payment">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h4 className="text-sm font-bold text-white">Payment</h4>
+          <h4 className="text-sm font-bold text-white">Payment{record.loserPlayerName ? ` · ${record.loserPlayerName}` : ""}</h4>
+          {record.frameNumber ? <p className="mt-1 text-xs text-cyan-200/80">Frame {record.frameNumber} · this frame is assigned to the losing player.</p> : null}
           <p className="mt-1 text-xs text-slate-400">Received {formatMoney(paidAmount)} · Balance {formatMoney(remainingAmount)}</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${paymentStatus === "PAID" ? "bg-emerald-400/15 text-emerald-300" : paymentStatus === "PARTIAL" ? "bg-amber-400/15 text-amber-300" : "bg-rose-400/15 text-rose-300"}`}>

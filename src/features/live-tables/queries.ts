@@ -1,6 +1,6 @@
 import { prisma } from "@/server/db/prisma";
 import { isPreparedBeverageName } from "@/features/inventory/prepared-beverages";
-import { calculateBillSegmentTableAmount, summarizeBill } from "@/server/domain/bill-summary";
+import { calculateBillSegmentTableAmount, combineBillSummaries, summarizeBill } from "@/server/domain/bill-summary";
 import { calculateBillableSeconds, calculateMinuteBasedTableCharge } from "@/server/domain/session-calculations";
 import { getUpcomingBookingBadges } from "@/features/booking/queries";
 import type { BillLineItem, CounterBillData, LiveBillData, LiveTableCardData, ProductOption } from "./types";
@@ -49,6 +49,8 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
                 loserPlayerId: true,
                 loserPlayer: { select: { name: true } },
                 totalAmountSnapshot: true,
+                tableAmountSnapshot: true,
+                itemTotalAmountSnapshot: true,
                 items: {
                   orderBy: { createdAt: "asc" },
                   select: { id: true, nameSnapshot: true, category: true, quantity: true, unitPriceAmount: true, lineTotalAmount: true }
@@ -124,7 +126,7 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
     const baseHourlyRate = table.gameType === "PS5" ? ps5MemberRates[1] : hourlyRateByTableType.get(`${table.gameType}:${table.pricingGroup}`) ?? 0;
     const hourlyRate = session ? Number(session.hourlyRateSnapshot) || baseHourlyRate : baseHourlyRate;
     const currentCharge = calculateMinuteBasedTableCharge({ billableSeconds: elapsedSeconds, hourlyRate });
-    const openBill = session?.bills.find((bill) => bill.status === "OPEN") ?? session?.bills[0];
+    const openBill = session?.bills.find((bill) => bill.status === "OPEN");
     const currentBill = openBill
       ? mapOpenBill(openBill, currentBillTableAmount(
           openBill.label === "Bill 1" ? session.startedAt : openBill.openedAt,
@@ -133,6 +135,21 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
           pauses
         ))
       : null;
+    const sessionSummary = combineBillSummaries((session?.bills ?? []).map((frameBill) => {
+      const frameStartedAt = frameBill.label === "Bill 1" && session ? session.startedAt : frameBill.openedAt;
+      const frameEndedAt = frameBill.status === "OPEN" ? now : frameBill.closedAt ?? now;
+      const frameTableAmount = frameBill.status === "OPEN"
+        ? currentBill?.summary.tableAmount ?? 0
+        : Number(frameBill.tableAmountSnapshot ?? 0);
+      const frameSummary = summarizeBill({
+        tableAmount: frameTableAmount,
+        items: frameBill.items.map((item) => ({ category: item.category, lineTotalAmount: Number(item.lineTotalAmount) }))
+      });
+      return {
+        ...frameSummary,
+        tableDurationSeconds: calculateBillableSeconds({ startedAt: frameStartedAt, endedAt: frameEndedAt, pauses })
+      };
+    }));
     const players = session?.players ?? [];
     const playerTotals = session
       ? players.map((player) => {
@@ -165,6 +182,7 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
             hourlyRateSnapshot: hourlyRate,
             billEstimate: Number(session.billableSecondsSnapshot) || currentCharge,
             billSummary,
+            sessionSummary,
             currentBill,
             players,
             playerTotals,

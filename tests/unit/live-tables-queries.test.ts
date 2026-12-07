@@ -149,6 +149,8 @@ describe("getLiveTableBoard", () => {
                 frameNumber: 1,
                 loserPlayerId: "p2",
                 loserPlayer: { name: "Rahul" },
+                tableAmountSnapshot: 360,
+                itemTotalAmountSnapshot: 0,
                 totalAmountSnapshot: 360,
                 items: []
               }
@@ -193,6 +195,11 @@ describe("getLiveTableBoard", () => {
         categoryTotals: { FOOD: 60, CIGARETTES: 0, BEVERAGES: 0 },
         itemTotal: 60,
         grandTotal: 760
+      },
+      sessionSummary: {
+        tableAmount: 1060,
+        itemTotal: 60,
+        grandTotal: 1120
       }
     });
     expect(card?.currentSession?.currentBill).toMatchObject({

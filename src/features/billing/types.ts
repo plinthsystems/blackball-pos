@@ -20,6 +20,34 @@ export type BillItemRow = {
   lineTotal: number;
 };
 
+export type BillingFrameRecord = {
+  id: string;
+  frameNumber: number | null;
+  openedAt: string;
+  closedAt: string | null;
+  tableDurationSeconds: number;
+  tableAmount: number;
+  itemTotal: number;
+  totalAmount: number;
+  paymentStatus: BillPaymentStatus;
+  paidAmount: number;
+  remainingAmount: number;
+  loserPlayerId: string | null;
+  loserPlayerName: string | null;
+  payments: BillPaymentRecord[];
+};
+
+export type BillingPlayerTotal = {
+  playerId: string;
+  name: string;
+  lostFrames: number;
+  dueAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  paymentStatus: BillPaymentStatus;
+  payments: BillPaymentRecord[];
+};
+
 export type CategorySummary = {
   category: ProductCategory;
   total: number;
@@ -27,6 +55,7 @@ export type CategorySummary = {
 
 export type BillingRecord = {
   id: string;
+  sessionId?: string | null;
   label: string;
   kind: BillingKind;
   status: BillingStatus;
@@ -55,7 +84,8 @@ export type BillingRecord = {
   loserPlayerId?: string | null;
   loserPlayerName?: string | null;
   players?: { id: string; name: string; position: number }[];
-  playerTotals?: { playerId: string; name: string; lostFrames: number; dueAmount: number }[];
+  playerTotals?: BillingPlayerTotal[];
+  frames?: BillingFrameRecord[];
 };
 
 export type BillingFilters = {

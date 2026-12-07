@@ -30,7 +30,9 @@ describe("BillingTable", () => {
       ],
       assignedStaffName: "Aarav Manager",
       customerName: "Riya Shah",
-      customerPhone: "9876543210"
+      customerPhone: "9876543210",
+      frameNumber: 1,
+      loserPlayerName: "Ajinkya"
     },
     {
       id: "bill_2",
@@ -131,6 +133,12 @@ describe("BillingTable", () => {
     render(<BillingTable records={mockRecords} expandedId="bill_1" onToggle={() => {}} />);
 
     expect(screen.getByText("15 Jan → 11:30")).toBeInTheDocument();
+  });
+
+  it("labels frame payment collection with the losing player", () => {
+    render(<BillingTable records={mockRecords} expandedId="bill_1" onToggle={() => {}} />);
+
+    expect(screen.getByText("Payment · Ajinkya")).toBeInTheDocument();
   });
 
   it("renders empty state when no records", () => {

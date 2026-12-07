@@ -4,6 +4,7 @@ import {
   addSessionItemAction,
   closeBillAndContinueSessionAction,
   closeFrameAction,
+  recordSessionPlayerPaymentAction,
   closeCounterBillAction,
   endSessionAction,
   extendSessionAction,
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => {
     findFirst: vi.fn(),
     findMany: vi.fn(),
     create: vi.fn(),
+    createMany: vi.fn(),
     update: vi.fn(),
     updateMany: vi.fn(),
     upsert: vi.fn(),
@@ -45,6 +47,7 @@ const mocks = vi.hoisted(() => {
       clubTable: model(),
       tablePricing: model(),
       bill: model(),
+      billPayment: model(),
       billItem: model(),
       product: model(),
       session: model(),
@@ -941,6 +944,48 @@ describe("closeFrameAction", () => {
       now: expect.any(Date)
     });
     expect(mocks.prisma.bill.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("recordSessionPlayerPaymentAction", () => {
+  beforeEach(() => {
+    mocks.context.mockReset();
+    mocks.context.mockResolvedValue(makeEmployeeContext());
+    mocks.revalidatePath.mockReset();
+    txThrough();
+    mocks.prisma.bill.findMany.mockReset();
+    mocks.prisma.billPayment.createMany.mockReset();
+    mocks.prisma.bill.update.mockReset();
+    mocks.prisma.sessionPlayer.findFirst.mockReset();
+    mocks.prisma.sessionPlayer.findFirst.mockResolvedValue({ id: "p1", name: "Ajinkya" });
+    mocks.prisma.bill.findMany.mockResolvedValue([
+      { id: "frame_1", totalAmountSnapshot: 4, paymentStatus: "UNPAID", payments: [] },
+      { id: "frame_2", totalAmountSnapshot: 6, paymentStatus: "UNPAID", payments: [] }
+    ]);
+    mocks.prisma.billPayment.createMany.mockResolvedValue({ count: 1 });
+    mocks.prisma.bill.update.mockResolvedValue({});
+  });
+
+  it("records a player's payment against their frame bills without mixing the other player", async () => {
+    const result = await recordSessionPlayerPaymentAction({
+      sessionId: "s1",
+      playerId: "p1",
+      cashAmount: 5,
+      upiAmount: 0
+    });
+
+    expect(result).toEqual({ ok: true, message: "Payment recorded for Ajinkya. ₹5.00 remains due." });
+    expect(mocks.prisma.billPayment.createMany).toHaveBeenCalledWith({
+      data: [{ businessId: "biz-1", billId: "frame_1", method: "CASH", amount: 4 }]
+    });
+    expect(mocks.prisma.bill.update).toHaveBeenCalledWith({
+      where: { id: "frame_1" },
+      data: { paymentStatus: "PAID" }
+    });
+    expect(mocks.prisma.bill.update).toHaveBeenCalledWith({
+      where: { id: "frame_2" },
+      data: { paymentStatus: "PARTIAL" }
+    });
   });
 });
 

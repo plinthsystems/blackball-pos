@@ -4,6 +4,7 @@ import { useState } from "react";
 import { formatMoney } from "@/lib/money";
 import type { BillingRecord } from "../types";
 import { BillPaymentPanel } from "./bill-payment-panel";
+import { PlayerPaymentPanel } from "./player-payment-panel";
 import { AddSessionItemDialog } from "@/features/sessions/components/add-session-item-dialog";
 import { EditBillItemsDialog } from "@/features/sessions/components/edit-bill-items-dialog";
 import type { ProductOption } from "@/features/live-tables/types";
@@ -210,17 +211,30 @@ function BillDetails({ record, products }: { record: BillingRecord; products: Pr
         </div>
       )}
 
-      {record.frameNumber ? (
+      {record.frames?.length ? (
         <div className="mt-6 rounded-material border border-cyan-300/20 bg-cyan-400/[0.05] p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-[10px] font-black uppercase tracking-widest text-cyan-200/80">Frame {record.frameNumber}</h4>
-            {record.loserPlayerName ? <p className="text-xs text-slate-300">Loser / payer: <strong className="text-white">{record.loserPlayerName}</strong></p> : null}
-          </div>
+          <h4 className="text-[10px] font-black uppercase tracking-widest text-cyan-200/80">Player totals</h4>
           {record.playerTotals?.length ? (
             <div className="mt-2 grid gap-1 text-xs text-slate-300 sm:grid-cols-2">
               {record.playerTotals.map((total) => <span key={total.playerId}>{total.name}: {total.lostFrames} {total.lostFrames === 1 ? "frame" : "frames"} · {formatMoney(total.dueAmount)}</span>)}
             </div>
           ) : null}
+        </div>
+      ) : null}
+
+      {record.frames?.length ? (
+        <div className="mt-6">
+          <h4 className="mb-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Frame breakdown</h4>
+          <div className="space-y-2">
+            {record.frames.map((frame) => (
+              <div key={frame.id} className="flex flex-wrap items-center justify-between gap-3 rounded-material border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs">
+                <span className="font-bold text-white">{frame.frameNumber ? `Frame ${frame.frameNumber}` : "Table bill"}</span>
+                <span className="text-slate-400">{formatDuration(frame.tableDurationSeconds)} · Table {formatMoney(frame.tableAmount)}</span>
+                <span className="text-slate-400">Loser: <strong className="text-slate-200">{frame.loserPlayerName ?? "—"}</strong></span>
+                <strong className="text-lime-300">{formatMoney(frame.totalAmount)}</strong>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 
@@ -248,7 +262,14 @@ function BillDetails({ record, products }: { record: BillingRecord; products: Pr
         onOpenChange={setEditItemsOpen}
       />
 
-      {record.status === "CLOSED" ? <BillPaymentPanel record={record} /> : null}
+      {record.status === "CLOSED" ? (
+        record.sessionId && record.playerTotals?.length ? (
+          <div className="mt-6 space-y-3" aria-label="Player payments">
+            <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-500">Player payments</h4>
+            {record.playerTotals.map((player) => <PlayerPaymentPanel key={player.playerId} sessionId={record.sessionId!} player={player} />)}
+          </div>
+        ) : <BillPaymentPanel record={record} />
+      ) : null}
     </div>
   );
 }

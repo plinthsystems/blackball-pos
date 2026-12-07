@@ -54,6 +54,13 @@ export const recordBillPaymentSchema = z.object({
   upiAmount: z.coerce.number().min(0).max(999999)
 });
 
+export const recordSessionPlayerPaymentSchema = z.object({
+  sessionId: z.string().min(1),
+  playerId: z.string().min(1),
+  cashAmount: z.coerce.number().min(0).max(999999),
+  upiAmount: z.coerce.number().min(0).max(999999)
+});
+
 export const closeBillAndContinueSessionSchema = z.object({
   sessionId: z.string().min(1),
   applyFoodDiscount: z.boolean().optional().default(false)
