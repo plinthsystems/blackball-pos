@@ -26,6 +26,7 @@ export class SessionService {
     durationMinutes: 30 | 60;
     now: Date;
     ps5MemberCount?: number | null;
+    players?: Array<{ name: string; position: 1 | 2 }>;
     hourlyRateSnapshot: number;
     customerId?: string | null;
     assignedEmployeeId?: string | null;
@@ -50,6 +51,7 @@ export class SessionService {
         customerId: input.customerId ?? null,
         assignedEmployeeId: input.assignedEmployeeId ?? input.employeeId,
         ps5MemberCount: input.ps5MemberCount ?? null,
+        players: input.players,
         hourlyRateSnapshot: input.hourlyRateSnapshot,
         startedAt,
         plannedEndAt,

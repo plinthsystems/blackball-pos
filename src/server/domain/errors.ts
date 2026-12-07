@@ -12,7 +12,9 @@ export type DomainErrorCode =
   | "BILL_NOT_DUE"
   | "INVALID_PAYMENT"
   | "PAYMENT_EXCEEDS_BALANCE"
-  | "INSUFFICIENT_STOCK";
+  | "INSUFFICIENT_STOCK"
+  | "PLAYER_NOT_IN_SESSION"
+  | "PLAYERS_REQUIRED";
 
 export class DomainError extends Error {
   constructor(

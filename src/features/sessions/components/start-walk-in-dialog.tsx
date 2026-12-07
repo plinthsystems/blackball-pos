@@ -33,7 +33,15 @@ export function StartWalkInDialog({
     formState: { errors }
   } = useForm<StartWalkInSessionInput>({
     resolver: zodResolver(startWalkInSessionSchema),
-    defaultValues: { tableId, customerName: "", customerPhone: "", ps5MemberCount: 1, durationMinutes: 60 }
+    defaultValues: {
+      tableId,
+      customerName: "",
+      customerPhone: "",
+      playerOneName: "",
+      playerTwoName: "",
+      ps5MemberCount: 1,
+      durationMinutes: 60
+    }
   });
 
   function onSubmit(values: StartWalkInSessionInput) {
@@ -57,6 +65,16 @@ export function StartWalkInDialog({
           <Field label="Phone" error={errors.customerPhone?.message}>
             <input {...textInputProps()} {...register("customerPhone")} />
           </Field>
+          {gameType !== "PS5" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Player 1" error={errors.playerOneName?.message}>
+                <input {...textInputProps()} {...register("playerOneName")} placeholder="First player" />
+              </Field>
+              <Field label="Player 2" error={errors.playerTwoName?.message}>
+                <input {...textInputProps()} {...register("playerTwoName")} placeholder="Second player" />
+              </Field>
+            </div>
+          ) : null}
           {gameType === "PS5" ? (
             <Field label="Members" error={errors.ps5MemberCount?.message}>
               <select

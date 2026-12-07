@@ -167,6 +167,50 @@ describe("LiveTablePage", () => {
     expect(screen.getAllByText("₹590.00").length).toBeGreaterThan(0);
   });
 
+  it("shows the current frame and running loser totals on a frame-tracked table", () => {
+    render(
+      <LiveTablePage
+        counterBills={[]}
+        products={[]}
+        tables={[{
+          id: "table_1",
+          number: "Pool 1",
+          gameType: "POOL",
+          status: "OCCUPIED",
+          hourlyRate: 180,
+          currentSession: {
+            id: "session_1",
+            status: "ACTIVE",
+            customerName: "Ajinkya vs Rahul",
+            startedAt: "2026-07-23T10:00:00.000Z",
+            plannedEndAt: "2026-07-23T11:00:00.000Z",
+            elapsedSeconds: 900,
+            ps5MemberCount: null,
+            hourlyRateSnapshot: 180,
+            billEstimate: 45,
+            billSummary: { tableAmount: 45, categoryTotals: { FOOD: 0, CIGARETTES: 0, BEVERAGES: 0 }, itemTotal: 0, grandTotal: 45 },
+            currentBill: null,
+            players: [
+              { id: "p1", name: "Ajinkya", position: 1 },
+              { id: "p2", name: "Rahul", position: 2 }
+            ],
+            playerTotals: [
+              { playerId: "p1", name: "Ajinkya", lostFrames: 2, dueAmount: 600 },
+              { playerId: "p2", name: "Rahul", lostFrames: 1, dueAmount: 300 }
+            ],
+            currentFrameNumber: 3,
+            assignedStaffName: null
+          },
+          recentBill: null
+        }]}
+      />
+    );
+
+    expect(screen.getByText("Frame 3")).toBeInTheDocument();
+    expect(screen.getByText("₹600.00")).toBeInTheDocument();
+    expect(screen.getByText("₹300.00")).toBeInTheDocument();
+  });
+
   it("does not render PS5 stations in The Nine's floor", () => {
     render(
       <LiveTablePage

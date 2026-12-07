@@ -3,6 +3,7 @@ import {
   addBillItemAction,
   addSessionItemAction,
   closeBillAndContinueSessionAction,
+  closeFrameAction,
   closeCounterBillAction,
   endSessionAction,
   extendSessionAction,
@@ -47,6 +48,7 @@ const mocks = vi.hoisted(() => {
       billItem: model(),
       product: model(),
       session: model(),
+      sessionPlayer: model(),
       sessionPause: { ...model(), findMany: vi.fn().mockResolvedValue([]) },
       business: model(),
       customer: model()
@@ -109,7 +111,9 @@ describe("startWalkInSessionAction", () => {
     const result = await startWalkInSessionAction({
       tableId: "t1",
       durationMinutes: 60,
-      assignedEmployeeId: "emp-2"
+      assignedEmployeeId: "emp-2",
+      playerOneName: "Ajinkya",
+      playerTwoName: "Rahul"
     });
 
     expect(result).toEqual({ ok: true, message: "Session started." });
@@ -122,6 +126,10 @@ describe("startWalkInSessionAction", () => {
       hourlyRateSnapshot: 180,
       customerId: null,
       assignedEmployeeId: "emp-2",
+      players: [
+        { name: "Ajinkya", position: 1 },
+        { name: "Rahul", position: 2 }
+      ],
       now: expect.any(Date)
     });
     expect(mocks.prisma.bill.create).toHaveBeenCalledWith({
@@ -131,10 +139,35 @@ describe("startWalkInSessionAction", () => {
         kind: "SESSION",
         status: "OPEN",
         label: "Bill 1",
+        frameNumber: 1,
         openedAt: expect.any(Date)
       }
     });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/live-tables");
+  });
+
+  it("passes named players to a Pool session and marks the first bill as frame one", async () => {
+    mocks.prisma.clubTable.findFirst.mockResolvedValue({ gameType: "POOL", pricingGroup: "standard" });
+    mocks.prisma.tablePricing.findUnique.mockResolvedValue({ priceAmount: 180 });
+
+    await startWalkInSessionAction({
+      tableId: "t1",
+      durationMinutes: 60,
+      playerOneName: "Ajinkya",
+      playerTwoName: "Rahul"
+    });
+
+    expect(mocks.sessionService.startWalkInSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        players: [
+          { name: "Ajinkya", position: 1 },
+          { name: "Rahul", position: 2 }
+        ]
+      })
+    );
+    expect(mocks.prisma.bill.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ frameNumber: 1 })
+    });
   });
 
   it("resolves the PS5 pricing group from the member count", async () => {
@@ -167,7 +200,9 @@ describe("startWalkInSessionAction", () => {
     await startWalkInSessionAction({
       tableId: "t1",
       durationMinutes: 60,
-      customerPhone: "+919876543210"
+      customerPhone: "+919876543210",
+      playerOneName: "Ajinkya",
+      playerTwoName: "Rahul"
     });
 
     await vi.waitFor(() => {
@@ -182,7 +217,7 @@ describe("startWalkInSessionAction", () => {
   it("treats an unknown table as TABLE_NOT_AVAILABLE", async () => {
     mocks.prisma.clubTable.findFirst.mockResolvedValue(null);
 
-    const result = await startWalkInSessionAction({ tableId: "t1", durationMinutes: 60 });
+    const result = await startWalkInSessionAction({ tableId: "t1", durationMinutes: 60, playerOneName: "Ajinkya", playerTwoName: "Rahul" });
 
     expect(result).toEqual({
       ok: false,
@@ -195,9 +230,18 @@ describe("startWalkInSessionAction", () => {
     mocks.prisma.clubTable.findFirst.mockResolvedValue({ gameType: "POOL", pricingGroup: "standard" });
     mocks.prisma.tablePricing.findUnique.mockResolvedValue(null);
 
-    const result = await startWalkInSessionAction({ tableId: "t1", durationMinutes: 60 });
+    const result = await startWalkInSessionAction({ tableId: "t1", durationMinutes: 60, playerOneName: "Ajinkya", playerTwoName: "Rahul" });
 
     expect(result).toEqual({ ok: false, message: "Hourly rate was not found for this station." });
+  });
+
+  it("requires both player names for a Pool match", async () => {
+    mocks.prisma.clubTable.findFirst.mockResolvedValue({ gameType: "POOL", pricingGroup: "standard" });
+
+    const result = await startWalkInSessionAction({ tableId: "t1", durationMinutes: 60, playerOneName: "Ajinkya" });
+
+    expect(result).toEqual({ ok: false, message: "Enter both player names before starting this match." });
+    expect(mocks.prisma.tablePricing.findUnique).not.toHaveBeenCalled();
   });
 
   it("maps a DomainError from the session service to ok:false", async () => {
@@ -207,7 +251,7 @@ describe("startWalkInSessionAction", () => {
       new DomainError("TABLE_NOT_AVAILABLE", "Table is already occupied.")
     );
 
-    const result = await startWalkInSessionAction({ tableId: "t1", durationMinutes: 60 });
+    const result = await startWalkInSessionAction({ tableId: "t1", durationMinutes: 60, playerOneName: "Ajinkya", playerTwoName: "Rahul" });
 
     expect(result).toEqual({ ok: false, message: "Table is already occupied." });
   });
@@ -466,6 +510,34 @@ describe("addBillItemAction", () => {
     expect(mocks.prisma.billItem.create).not.toHaveBeenCalled();
   });
 
+  it("adds a late item to an unpaid closed bill and preserves the table charge", async () => {
+    mocks.prisma.bill.findFirst.mockResolvedValue({ id: "b1", status: "CLOSED", paymentStatus: "UNPAID", tableAmountSnapshot: 350 });
+    mocks.prisma.billItem.findMany.mockReset();
+    mocks.prisma.billItem.findMany.mockResolvedValue([
+      { lineTotalAmount: 120, nameSnapshot: "Cold Coffee", category: "BEVERAGES" }
+    ]);
+    mocks.prisma.billItem.create.mockResolvedValue({});
+    mocks.prisma.bill.update.mockResolvedValue({});
+
+    const result = await addBillItemAction({ billId: "b1", productId: "p1", quantity: 1 });
+
+    expect(result).toEqual({ ok: true, message: "Item added to bill." });
+    expect(mocks.prisma.bill.update).toHaveBeenCalledWith({
+      where: { id: "b1" },
+      data: { itemTotalAmountSnapshot: 120, totalAmountSnapshot: 470 }
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/billing");
+  });
+
+  it("rejects item changes on paid bills", async () => {
+    mocks.prisma.bill.findFirst.mockResolvedValue({ id: "b1", status: "CLOSED", paymentStatus: "PAID", tableAmountSnapshot: 350 });
+
+    const result = await addBillItemAction({ billId: "b1", productId: "p1", quantity: 1 });
+
+    expect(result).toEqual({ ok: false, message: "Paid bills cannot be edited." });
+    expect(mocks.prisma.billItem.create).not.toHaveBeenCalled();
+  });
+
   it("rejects orders that exceed available stock", async () => {
     mocks.prisma.product.updateMany.mockResolvedValue({ count: 0 });
 
@@ -587,8 +659,8 @@ describe("removeBillItemAction", () => {
 
     expect(result).toEqual({ ok: true, message: "Item removed from bill." });
     expect(mocks.prisma.billItem.findFirst).toHaveBeenCalledWith({
-      where: { id: "bi1", businessId: "biz-1", bill: { status: "OPEN" } },
-      select: { id: true, productId: true, quantity: true, bill: { select: { kind: true } } }
+      where: { id: "bi1", businessId: "biz-1", bill: { status: { in: ["OPEN", "CLOSED"] } } },
+      select: { id: true, productId: true, quantity: true, bill: { select: { id: true, kind: true, status: true, paymentStatus: true, tableAmountSnapshot: true } } }
     });
     expect(mocks.prisma.product.updateMany).toHaveBeenCalledWith({
       where: { id: "p1", businessId: "biz-1" },
@@ -798,6 +870,77 @@ describe("closeCounterBillAction", () => {
     const result = await closeCounterBillAction({ billId: "cb1" });
 
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("closeFrameAction", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-17T11:00:00.000Z"));
+    mocks.context.mockReset();
+    mocks.context.mockResolvedValue(makeEmployeeContext());
+    mocks.revalidatePath.mockReset();
+    txThrough();
+    mocks.prisma.session.findFirst.mockReset();
+    mocks.prisma.sessionPlayer.findFirst.mockReset();
+    mocks.prisma.bill.updateMany.mockReset();
+    mocks.prisma.bill.update.mockReset();
+    mocks.prisma.bill.create.mockReset();
+    mocks.prisma.sessionPause.findMany.mockReset();
+    mocks.prisma.sessionPause.findMany.mockResolvedValue([]);
+    mocks.prisma.session.findUnique.mockReset();
+    mocks.prisma.session.findUnique.mockResolvedValue({ pausedAt: null, status: "ACTIVE" });
+    mocks.prisma.session.findFirst.mockResolvedValue({
+      id: "s1",
+      status: "ACTIVE",
+      startedAt: new Date("2026-08-17T10:00:00.000Z"),
+      hourlyRateSnapshot: 350,
+      bills: [{
+        id: "b1",
+        label: "Bill 1",
+        sessionId: "s1",
+        kind: "SESSION",
+        openedAt: new Date("2026-08-17T10:00:00.000Z"),
+        frameNumber: 1,
+        items: []
+      }]
+    });
+    mocks.prisma.sessionPlayer.findFirst.mockResolvedValue({ id: "p1", sessionId: "s1" });
+    mocks.prisma.bill.updateMany.mockResolvedValue({ count: 1 });
+    mocks.prisma.bill.update.mockResolvedValue({});
+    mocks.prisma.bill.create.mockResolvedValue({});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stores the loser and opens the next frame bill", async () => {
+    const result = await closeFrameAction({ sessionId: "s1", loserPlayerId: "p1", continueSession: true });
+
+    expect(result).toEqual({ ok: true, message: "Frame closed. New frame started." });
+    expect(mocks.prisma.bill.update).toHaveBeenCalledWith({
+      where: { id: "b1" },
+      data: expect.objectContaining({ frameNumber: 1, loserPlayerId: "p1" })
+    });
+    expect(mocks.prisma.bill.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ sessionId: "s1", frameNumber: 2, status: "OPEN" })
+    });
+  });
+
+  it("ends the match after closing the final frame", async () => {
+    mocks.sessionService.endSession.mockReset();
+    mocks.sessionService.endSession.mockResolvedValue({});
+
+    const result = await closeFrameAction({ sessionId: "s1", loserPlayerId: "p1", continueSession: false });
+
+    expect(result).toEqual({ ok: true, message: "Frame closed. Match ended at ₹350.00." });
+    expect(mocks.sessionService.endSession).toHaveBeenCalledWith({
+      businessId: "biz-1",
+      employeeId: "emp-1",
+      sessionId: "s1",
+      now: expect.any(Date)
+    });
+    expect(mocks.prisma.bill.create).not.toHaveBeenCalled();
   });
 });
 

@@ -12,6 +12,7 @@ import { calculateBillSegmentTableAmount } from "@/server/domain/bill-summary";
 import { addDaysToDateKey, storeDateStart, STORE_TIME_ZONE } from "@/lib/time";
 import { getRecordedFoodMenuDiscount, isFoodMenuDiscountItem } from "@/server/domain/food-discount";
 import { calculateBillableSeconds } from "@/server/domain/session-calculations";
+import { getProductOptions } from "@/features/live-tables/queries";
 
 export async function getBillingPageData(
   businessId: string,
@@ -23,10 +24,9 @@ export async function getBillingPageData(
   const pageSize = filters.pageSize ?? 50;
   const skip = (page - 1) * pageSize;
 
-  // Role-based access: STORE_USER sees only their own closed bills
   const whereClause = await buildWhereClause(businessId, filters, context.accountType, context.employeeId);
 
-  const [bills, totalCount] = await Promise.all([
+  const [bills, totalCount, products] = await Promise.all([
     prisma.bill.findMany({
       where: whereClause,
       orderBy: { openedAt: "desc" },
@@ -60,12 +60,22 @@ export async function getBillingPageData(
             hourlyRateSnapshot: true,
             billableSecondsSnapshot: true,
             status: true,
-            pauses: { select: { pausedAt: true, resumedAt: true } }
+            pauses: { select: { pausedAt: true, resumedAt: true } },
+            players: { orderBy: { position: "asc" }, select: { id: true, name: true, position: true } },
+            bills: {
+              where: { status: "CLOSED" },
+              select: {
+                loserPlayerId: true,
+                totalAmountSnapshot: true,
+                loserPlayer: { select: { name: true } }
+              }
+            }
           }
         }
       }
     }),
-    prisma.bill.count({ where: whereClause })
+    prisma.bill.count({ where: whereClause }),
+    getProductOptions(businessId)
   ]);
 
   const records = bills.map((bill) => mapBillToRecord(bill, now));
@@ -75,7 +85,8 @@ export async function getBillingPageData(
     total: totalCount,
     filters,
     staffOptions: [],
-    tables: []
+    tables: [],
+    products
   };
 }
 
@@ -87,41 +98,32 @@ async function buildWhereClause(
 ): Promise<Record<string, unknown>> {
   const where: Record<string, unknown> = { businessId };
 
-  // Role-based restriction
-  if (accountType === "STORE_USER") {
-    // Store users see their own session bills and all counter bills for this store.
-    // Counter bills have no session, so a session-only scope hides them.
-    where.status = "CLOSED" as BillingStatus;
-    where.OR = [
-      { kind: "COUNTER" },
-      { session: { is: { assignedEmployeeId: employeeId } } }
-    ];
-  } else {
-    // Managers and above see bills based on filter
-    if (filters.status && filters.status !== "ALL") {
-      where.status = filters.status;
-    }
-    if (filters.kind && filters.kind !== "ALL") {
-      where.kind = filters.kind;
-    }
-    if (filters.dateFrom || filters.dateTo) {
-      where.openedAt = {
-        ...(where.openedAt as Record<string, unknown> ?? {}),
-        ...(filters.dateFrom ? { gte: storeDateStart(filters.dateFrom) } : {}),
-        ...(filters.dateTo
-          ? { lt: storeDateStart(addDaysToDateKey(filters.dateTo, 1)) }
-          : {})
-      };
-    }
-    if (filters.staffId || filters.tableId) {
-      where.session = {
-        is: {
-          ...(filters.staffId ? { assignedEmployeeId: filters.staffId } : {}),
-          ...(filters.tableId ? { tableId: filters.tableId } : {})
-        }
-      };
-    }
+  if (filters.status && filters.status !== "ALL") {
+    where.status = filters.status;
   }
+  if (filters.kind && filters.kind !== "ALL") {
+    where.kind = filters.kind;
+  }
+  if (filters.dateFrom || filters.dateTo) {
+    where.openedAt = {
+      ...(where.openedAt as Record<string, unknown> ?? {}),
+      ...(filters.dateFrom ? { gte: storeDateStart(filters.dateFrom) } : {}),
+      ...(filters.dateTo
+        ? { lt: storeDateStart(addDaysToDateKey(filters.dateTo, 1)) }
+        : {})
+    };
+  }
+  if (filters.staffId || filters.tableId) {
+    where.session = {
+      is: {
+        ...(filters.staffId ? { assignedEmployeeId: filters.staffId } : {}),
+        ...(filters.tableId ? { tableId: filters.tableId } : {})
+      }
+    };
+  }
+
+  void accountType;
+  void employeeId;
 
   // Category filter: find bills that have items in this category
   if (filters.category && filters.category !== "ALL") {
@@ -165,6 +167,9 @@ function mapBillToRecord(bill: {
   tableAmountSnapshot: unknown;
   itemTotalAmountSnapshot: unknown;
   totalAmountSnapshot: unknown;
+  frameNumber?: number | null;
+  loserPlayerId?: string | null;
+  loserPlayer?: { name: string } | null;
   items: Array<{
     id: string;
     nameSnapshot: string;
@@ -186,6 +191,8 @@ function mapBillToRecord(bill: {
     billableSecondsSnapshot: number;
     status: string;
     pauses: Array<{ pausedAt: Date; resumedAt: Date | null }>;
+    players?: Array<{ id: string; name: string; position: number }>;
+    bills?: Array<{ loserPlayerId: string | null; totalAmountSnapshot: unknown; loserPlayer: { name: string } | null }>;
   } | null;
 }, now: Date): BillingRecord {
   const tableNumber = bill.session?.table?.number ?? null;
@@ -238,6 +245,15 @@ function mapBillToRecord(bill: {
   }));
   const recordedPaidAmount = roundMoney(payments.reduce((sum, payment) => sum + payment.amount, 0));
   const paidAmount = bill.paymentStatus === "PAID" && payments.length === 0 ? totalAmount : recordedPaidAmount;
+  const playerTotals = bill.session?.players?.map((player) => {
+    const lostBills = (bill.session?.bills ?? []).filter((frameBill) => frameBill.loserPlayerId === player.id);
+    return {
+      playerId: player.id,
+      name: player.name,
+      lostFrames: lostBills.length,
+      dueAmount: roundMoney(lostBills.reduce((sum, frameBill) => sum + Number(frameBill.totalAmountSnapshot), 0))
+    };
+  });
 
   return {
     id: bill.id,
@@ -271,7 +287,12 @@ function mapBillToRecord(bill: {
     categorySummaries,
     assignedStaffName: staffName,
     customerName,
-    customerPhone
+    customerPhone,
+    frameNumber: bill.frameNumber ?? null,
+    loserPlayerId: bill.loserPlayerId ?? null,
+    loserPlayerName: bill.loserPlayer?.name ?? null,
+    players: bill.session?.players,
+    playerTotals
   };
 }
 

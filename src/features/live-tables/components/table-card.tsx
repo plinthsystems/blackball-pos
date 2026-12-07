@@ -11,6 +11,7 @@ import { TableStatusMenu } from "./table-status-menu";
 import { BookingCountdown } from "./booking-countdown";
 import { StartWalkInDialog } from "@/features/sessions/components/start-walk-in-dialog";
 import { EndSessionDialog } from "@/features/sessions/components/end-session-dialog";
+import { CloseFrameDialog } from "@/features/sessions/components/close-frame-dialog";
 import { EditBillItemsDialog } from "@/features/sessions/components/edit-bill-items-dialog";
 import { SessionPauseButton } from "@/features/sessions/components/session-pause-button";
 import { LiveClock } from "./live-clock";
@@ -53,6 +54,7 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
   const [startOpen, setStartOpen] = useState(false);
   const [editItemsOpen, setEditItemsOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
+  const [closeFrameOpen, setCloseFrameOpen] = useState(false);
   const [billDetailsOpen, setBillDetailsOpen] = useState(false);
   const session = table.status === "OCCUPIED" ? table.currentSession : null;
   const bill = session?.currentBill ?? null;
@@ -103,6 +105,22 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
               <LiveClock initialSeconds={session.elapsedSeconds} variant="digital" isRunning={session.status === "ACTIVE"} />
             </div>
             <p className="text-xs text-slate-400">Started {formatClockTime(new Date(session.startedAt))}</p>
+            {session.players?.length ? (
+              <div className="rounded-material border border-cyan-300/20 bg-cyan-400/[0.05] p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200/80">Frame {session.currentFrameNumber ?? 1}</p>
+                  <p className="text-xs text-slate-400">Loser pays this frame</p>
+                </div>
+                <div className="mt-2 grid gap-1 text-xs text-slate-300">
+                  {(session.playerTotals ?? session.players.map((player) => ({ playerId: player.id, name: player.name, lostFrames: 0, dueAmount: 0 }))).map((total) => (
+                    <div key={total.playerId} className="flex justify-between gap-3">
+                      <span>{total.name} · {total.lostFrames} {total.lostFrames === 1 ? "frame" : "frames"}</span>
+                      <strong className="text-white">{formatMoney(total.dueAmount)}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div className="rounded-material border border-slate-700 bg-slate-900/90 p-3">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <span className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">{bill?.label ?? "Current bill"}</span>
@@ -165,9 +183,15 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
                   Edit items
                 </Button>
               ) : null}
-              <Button variant="primary" className="h-9 px-3" aria-label={`Stop session for station ${table.number}`} onClick={() => setEndOpen(true)}>
-                Stop
-              </Button>
+              {session.players?.length ? (
+                <Button variant="primary" className="h-9 px-3" aria-label={`Close frame for station ${table.number}`} onClick={() => setCloseFrameOpen(true)}>
+                  Close frame
+                </Button>
+              ) : (
+                <Button variant="primary" className="h-9 px-3" aria-label={`Stop session for station ${table.number}`} onClick={() => setEndOpen(true)}>
+                  Stop
+                </Button>
+              )}
             </>
           ) : table.status === "AVAILABLE" ? (
             <Button variant="primary" className="h-9 px-3" aria-label={`Start session for station ${table.number}`} onClick={() => setStartOpen(true)}>
@@ -200,6 +224,17 @@ export function TableCard({ table, onAddItems, isHqAdmin }: { table: LiveTableCa
             />
           ) : null}
           <EndSessionDialog sessionId={session.id} tableNumber={table.number} open={endOpen} onOpenChange={setEndOpen} />
+          {session.players?.length ? (
+            <CloseFrameDialog
+              sessionId={session.id}
+              tableNumber={table.number}
+              players={session.players}
+              currentBillTotal={session.billSummary.grandTotal}
+              playerTotals={session.playerTotals ?? []}
+              open={closeFrameOpen}
+              onOpenChange={setCloseFrameOpen}
+            />
+          ) : null}
         </>
       ) : null}
     </article>

@@ -32,7 +32,7 @@ export function BillingPage({ data }: { data: BillingPageData }) {
       </div>
       <BillingFilters />
 
-      <BillingTable records={data.records} expandedId={expandedId} onToggle={toggle} />
+      <BillingTable records={data.records} products={data.products ?? []} expandedId={expandedId} onToggle={toggle} />
 
       {totalPages > 1 && (
         <div className="flex items-center justify-between gap-3 border-t border-slate-800 pt-4">

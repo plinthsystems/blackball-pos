@@ -6,6 +6,7 @@ const mockBillCount = vi.fn();
 const mockEmployeeFindMany = vi.fn();
 const mockTableFindMany = vi.fn();
 const mockCustomerFindMany = vi.fn();
+const mockProductFindMany = vi.fn();
 
 vi.mock("@/server/db/prisma", () => ({
   prisma: {
@@ -21,6 +22,9 @@ vi.mock("@/server/db/prisma", () => ({
     },
     customer: {
       findMany: mockCustomerFindMany
+    },
+    product: {
+      findMany: mockProductFindMany
     }
   }
 }));
@@ -31,6 +35,7 @@ const { getBillingPageData } = await import("@/features/billing/queries");
 describe("getBillingPageData", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockProductFindMany.mockResolvedValue([]);
   });
 
   const mockContext = {
@@ -230,7 +235,7 @@ describe("getBillingPageData", () => {
     );
   });
 
-  it("restricts STORE_USER to their own closed bills only", async () => {
+  it("lets STORE_USER see open and closed bills across the store", async () => {
     mockBillFindMany.mockResolvedValue([]);
     mockBillCount.mockResolvedValue(0);
     mockEmployeeFindMany.mockResolvedValue([]);
@@ -247,14 +252,64 @@ describe("getBillingPageData", () => {
     expect(mockBillFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          status: "CLOSED",
-          OR: [
-            { kind: "COUNTER" },
-            { session: { is: { assignedEmployeeId: "user_emp" } } }
-          ]
+          businessId: "biz_1"
         })
       })
     );
+    expect(mockBillFindMany.mock.calls[0]?.[0].where.status).toBeUndefined();
+    expect(mockBillFindMany.mock.calls[0]?.[0].where.OR).toBeUndefined();
+  });
+
+  it("maps frame loser and running payer totals for session bills", async () => {
+    mockBillFindMany.mockResolvedValue([{
+      id: "frame_2",
+      label: "Bill 2",
+      kind: "SESSION",
+      status: "CLOSED",
+      paymentStatus: "UNPAID",
+      openedAt: new Date("2026-01-15T11:00:00Z"),
+      closedAt: new Date("2026-01-15T11:30:00Z"),
+      frameNumber: 2,
+      loserPlayerId: "player_2",
+      loserPlayer: { name: "Rahul" },
+      tableAmountSnapshot: 175,
+      itemTotalAmountSnapshot: 0,
+      totalAmountSnapshot: 175,
+      items: [],
+      payments: [],
+      session: {
+        table: { number: "P1" },
+        customer: null,
+        assignedEmployee: { name: "Aarav Manager" },
+        startedAt: new Date("2026-01-15T10:00:00Z"),
+        actualEndAt: null,
+        plannedEndAt: new Date("2026-01-15T12:00:00Z"),
+        hourlyRateSnapshot: 350,
+        billableSecondsSnapshot: 0,
+        status: "ACTIVE",
+        pauses: [],
+        players: [
+          { id: "player_1", name: "Ajinkya", position: 1 },
+          { id: "player_2", name: "Rahul", position: 2 }
+        ],
+        bills: [
+          { loserPlayerId: "player_1", totalAmountSnapshot: 160, loserPlayer: { name: "Ajinkya" } },
+          { loserPlayerId: "player_2", totalAmountSnapshot: 175, loserPlayer: { name: "Rahul" } }
+        ]
+      }
+    }]);
+    mockBillCount.mockResolvedValue(1);
+
+    const result = await getBillingPageData("biz_1", {}, mockContext);
+
+    expect(result.records[0]).toMatchObject({
+      frameNumber: 2,
+      loserPlayerName: "Rahul",
+      playerTotals: [
+        { playerId: "player_1", name: "Ajinkya", lostFrames: 1, dueAmount: 160 },
+        { playerId: "player_2", name: "Rahul", lostFrames: 1, dueAmount: 175 }
+      ]
+    });
   });
 
   it("returns staff and table options for filters", async () => {

@@ -4,6 +4,9 @@ import { useState } from "react";
 import { formatMoney } from "@/lib/money";
 import type { BillingRecord } from "../types";
 import { BillPaymentPanel } from "./bill-payment-panel";
+import { AddSessionItemDialog } from "@/features/sessions/components/add-session-item-dialog";
+import { EditBillItemsDialog } from "@/features/sessions/components/edit-bill-items-dialog";
+import type { ProductOption } from "@/features/live-tables/types";
 
 const kindLabel: Record<string, string> = {
   SESSION: "Table session",
@@ -16,7 +19,7 @@ const categoryLabels: Record<string, string> = {
   BEVERAGES: "Beverages"
 };
 
-export function BillingTable({ records, expandedId, onToggle }: { records: BillingRecord[]; expandedId: string | null; onToggle: (id: string) => void }) {
+export function BillingTable({ records, products = [], expandedId, onToggle }: { records: BillingRecord[]; products?: ProductOption[]; expandedId: string | null; onToggle: (id: string) => void }) {
   if (records.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/50 p-12 text-center">
@@ -76,7 +79,7 @@ export function BillingTable({ records, expandedId, onToggle }: { records: Billi
                   <ReceiptMetric label="Items" value={`${record.items.length} ${record.items.length === 1 ? "item" : "items"} · ${formatMoney(record.itemTotal)}`} />
                 </div>
               </button>
-              {isExpanded && <BillDetails record={record} />}
+              {isExpanded && <BillDetails record={record} products={products} />}
             </div>
           );
         })}
@@ -94,8 +97,19 @@ function ReceiptMetric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function BillDetails({ record }: { record: BillingRecord }) {
+function BillDetails({ record, products }: { record: BillingRecord; products: ProductOption[] }) {
   const totalItems = record.items.reduce((sum, item) => sum + item.quantity, 0);
+  const [addItemsOpen, setAddItemsOpen] = useState(false);
+  const [editItemsOpen, setEditItemsOpen] = useState(false);
+  const canEditItems = record.status === "OPEN" || (record.status === "CLOSED" && record.paymentStatus !== "PAID");
+  const editableItems = record.items.map((item) => ({
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    quantity: item.quantity,
+    unitPriceAmount: item.unitPrice,
+    lineTotalAmount: item.lineTotal
+  }));
 
   return (
     <div className="border-x border-b border-slate-700 bg-slate-950/60 px-4 py-4 md:px-8">
@@ -195,6 +209,44 @@ function BillDetails({ record }: { record: BillingRecord }) {
           </div>
         </div>
       )}
+
+      {record.frameNumber ? (
+        <div className="mt-6 rounded-material border border-cyan-300/20 bg-cyan-400/[0.05] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-[10px] font-black uppercase tracking-widest text-cyan-200/80">Frame {record.frameNumber}</h4>
+            {record.loserPlayerName ? <p className="text-xs text-slate-300">Loser / payer: <strong className="text-white">{record.loserPlayerName}</strong></p> : null}
+          </div>
+          {record.playerTotals?.length ? (
+            <div className="mt-2 grid gap-1 text-xs text-slate-300 sm:grid-cols-2">
+              {record.playerTotals.map((total) => <span key={total.playerId}>{total.name}: {total.lostFrames} {total.lostFrames === 1 ? "frame" : "frames"} · {formatMoney(total.dueAmount)}</span>)}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {canEditItems ? (
+        <div className="mt-6 flex flex-wrap gap-2 border-t border-slate-800 pt-4">
+          <button type="button" className="rounded-material border border-slate-600 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-100 hover:border-lime-300/60" aria-label="Add item to bill" onClick={() => setAddItemsOpen(true)}>Add item</button>
+          {record.items.length ? <button type="button" className="rounded-material border border-slate-600 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-100 hover:border-lime-300/60" aria-label="Edit bill items" onClick={() => setEditItemsOpen(true)}>Edit items</button> : null}
+          <p className="basis-full text-xs text-slate-500">Items can be added or adjusted until this bill is fully paid.</p>
+        </div>
+      ) : record.paymentStatus === "PAID" ? (
+        <p className="mt-6 border-t border-slate-800 pt-4 text-xs font-semibold text-slate-500">Paid bills are locked</p>
+      ) : null}
+
+      <AddSessionItemDialog
+        billId={record.id}
+        tableNumber={record.tableNumber ?? record.label}
+        products={products}
+        open={addItemsOpen}
+        onOpenChange={setAddItemsOpen}
+      />
+      <EditBillItemsDialog
+        billLabel={record.tableNumber ?? record.label}
+        items={editableItems}
+        open={editItemsOpen}
+        onOpenChange={setEditItemsOpen}
+      />
 
       {record.status === "CLOSED" ? <BillPaymentPanel record={record} /> : null}
     </div>

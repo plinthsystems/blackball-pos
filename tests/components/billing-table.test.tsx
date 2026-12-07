@@ -10,6 +10,7 @@ describe("BillingTable", () => {
       label: "Bill 1",
       kind: "SESSION",
       status: "CLOSED",
+      paymentStatus: "UNPAID",
       tableNumber: "P1",
       sessionLabel: "15 Jan → 11:30",
       openedAt: "2026-01-15T10:00:00.000Z",
@@ -36,6 +37,7 @@ describe("BillingTable", () => {
       label: "Morning counter order",
       kind: "COUNTER",
       status: "CLOSED",
+      paymentStatus: "PAID",
       tableNumber: null,
       sessionLabel: null,
       openedAt: "2026-01-15T14:00:00.000Z",
@@ -135,5 +137,20 @@ describe("BillingTable", () => {
     render(<BillingTable records={[]} expandedId={null} onToggle={() => {}} />);
 
     expect(screen.getByText("No bills found")).toBeInTheDocument();
+  });
+
+  it("shows add and edit item controls for an unpaid closed bill", () => {
+    render(<BillingTable records={mockRecords} products={[{ id: "p1", name: "Cigarette", category: "CIGARETTES", priceAmount: 20, trackInventory: true, stockOnHand: 5, stockUnit: "sticks", unitsPerPack: 1 }]} expandedId="bill_1" onToggle={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Add item to bill" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit bill items" })).toBeInTheDocument();
+  });
+
+  it("does not show item mutation controls for a paid bill", () => {
+    render(<BillingTable records={mockRecords} products={[]} expandedId="bill_2" onToggle={() => {}} />);
+
+    expect(screen.queryByRole("button", { name: "Add item to bill" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit bill items" })).not.toBeInTheDocument();
+    expect(screen.getByText("Paid bills are locked")).toBeInTheDocument();
   });
 });

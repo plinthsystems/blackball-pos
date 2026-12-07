@@ -32,11 +32,27 @@ export type BillLineItem = {
   lineTotalAmount: number;
 };
 
+export type SessionPlayerSummary = {
+  id: string;
+  name: string;
+  position: number;
+};
+
+export type SessionPlayerTotal = {
+  playerId: string;
+  name: string;
+  lostFrames: number;
+  dueAmount: number;
+};
+
 export type LiveBillData = {
   id: string;
   label: string;
   openedAt: string;
   closedAt: string | null;
+  frameNumber?: number | null;
+  loserPlayerId?: string | null;
+  loserPlayerName?: string | null;
   summary: LiveBillSummary;
   items: BillLineItem[];
 };
@@ -60,6 +76,9 @@ export type LiveTableCardData = {
     billEstimate: number;
     billSummary: LiveBillSummary;
     currentBill: LiveBillData | null;
+    players?: SessionPlayerSummary[];
+    playerTotals?: SessionPlayerTotal[];
+    currentFrameNumber?: number | null;
     assignedStaffName: string | null;
   };
   recentBill: LiveBillData | null;

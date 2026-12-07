@@ -31,15 +31,24 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
             billableSecondsSnapshot: true,
             customer: { select: { name: true } },
             assignedEmployee: { select: { name: true } },
+            players: {
+              orderBy: { position: "asc" },
+              select: { id: true, name: true, position: true }
+            },
             pauses: { select: { pausedAt: true, resumedAt: true } },
             bills: {
-              where: { status: "OPEN" },
+              where: { status: { in: ["OPEN", "CLOSED"] } },
               orderBy: { openedAt: "desc" },
-              take: 1,
               select: {
                 id: true,
                 label: true,
                 openedAt: true,
+                closedAt: true,
+                status: true,
+                frameNumber: true,
+                loserPlayerId: true,
+                loserPlayer: { select: { name: true } },
+                totalAmountSnapshot: true,
                 items: {
                   orderBy: { createdAt: "asc" },
                   select: { id: true, nameSnapshot: true, category: true, quantity: true, unitPriceAmount: true, lineTotalAmount: true }
@@ -62,6 +71,9 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
         tableAmountSnapshot: true,
         itemTotalAmountSnapshot: true,
         totalAmountSnapshot: true,
+        frameNumber: true,
+        loserPlayerId: true,
+        loserPlayer: { select: { name: true } },
         session: { select: { tableId: true } }
       },
       take: 25
@@ -76,6 +88,9 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
         label: bill.label ?? "Bill",
         openedAt: bill.openedAt.toISOString(),
         closedAt: bill.closedAt?.toISOString() ?? null,
+        frameNumber: bill.frameNumber,
+        loserPlayerId: bill.loserPlayerId,
+        loserPlayerName: bill.loserPlayer?.name ?? null,
         summary: {
           tableAmount: Number(bill.tableAmountSnapshot),
           categoryTotals: { FOOD: 0, CIGARETTES: 0, BEVERAGES: 0 },
@@ -109,14 +124,27 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
     const baseHourlyRate = table.gameType === "PS5" ? ps5MemberRates[1] : hourlyRateByTableType.get(`${table.gameType}:${table.pricingGroup}`) ?? 0;
     const hourlyRate = session ? Number(session.hourlyRateSnapshot) || baseHourlyRate : baseHourlyRate;
     const currentCharge = calculateMinuteBasedTableCharge({ billableSeconds: elapsedSeconds, hourlyRate });
-    const currentBill = session?.bills[0]
-      ? mapOpenBill(session.bills[0], currentBillTableAmount(
-          session.bills[0].label === "Bill 1" ? session.startedAt : session.bills[0].openedAt,
+    const openBill = session?.bills.find((bill) => bill.status === "OPEN") ?? session?.bills[0];
+    const currentBill = openBill
+      ? mapOpenBill(openBill, currentBillTableAmount(
+          openBill.label === "Bill 1" ? session.startedAt : openBill.openedAt,
           now,
           hourlyRate,
           pauses
         ))
       : null;
+    const players = session?.players ?? [];
+    const playerTotals = session
+      ? players.map((player) => {
+          const lostBills = session.bills.filter((bill) => bill.status === "CLOSED" && bill.loserPlayerId === player.id);
+          return {
+            playerId: player.id,
+            name: player.name,
+            lostFrames: lostBills.length,
+            dueAmount: roundMoney(lostBills.reduce((sum, bill) => sum + Number(bill.totalAmountSnapshot), 0))
+          };
+        })
+      : [];
     const billSummary = currentBill?.summary ?? summarizeBill({ tableAmount: currentCharge, items: [] });
     return {
       id: table.id,
@@ -138,6 +166,9 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
             billEstimate: Number(session.billableSecondsSnapshot) || currentCharge,
             billSummary,
             currentBill,
+            players,
+            playerTotals,
+            currentFrameNumber: currentBill?.frameNumber ?? null,
             assignedStaffName: session.assignedEmployee?.name ?? null
           }
         : null,
@@ -197,6 +228,10 @@ function mapOpenBill(
     id: string;
     label: string | null;
     openedAt: Date;
+    closedAt?: Date | null;
+    frameNumber?: number | null;
+    loserPlayerId?: string | null;
+    loserPlayer?: { name: string } | null;
     items: Array<{ id: string; nameSnapshot: string; category: "FOOD" | "CAFE" | "CIGARETTES" | "BEVERAGES"; quantity: number; unitPriceAmount: unknown; lineTotalAmount: unknown }>;
   },
   tableAmount: number
@@ -206,10 +241,17 @@ function mapOpenBill(
     id: bill.id,
     label: bill.label ?? "Bill",
     openedAt: bill.openedAt.toISOString(),
-    closedAt: null,
+    closedAt: bill.closedAt?.toISOString() ?? null,
+    ...(bill.frameNumber !== undefined ? { frameNumber: bill.frameNumber } : {}),
+    ...(bill.loserPlayerId !== undefined ? { loserPlayerId: bill.loserPlayerId } : {}),
+    ...(bill.loserPlayer !== undefined ? { loserPlayerName: bill.loserPlayer?.name ?? null } : {}),
     summary: summarizeBill({ tableAmount, items: items.map((item) => ({ category: item.category, lineTotalAmount: item.lineTotalAmount })) }),
     items
   };
+}
+
+function roundMoney(amount: number) {
+  return Math.round(amount * 100) / 100;
 }
 
 function mapBillItems(

@@ -35,6 +35,28 @@ describe("SessionService", () => {
     expect(session?.hourlyRateSnapshot).toBe(200);
   });
 
+  it("creates two named players when a frame-tracked session starts", async () => {
+    const { service, store } = createSessionServiceForTests();
+
+    const result = await service.startWalkInSession({
+      businessId: "business_1",
+      employeeId: "employee_1",
+      tableId: "table_available",
+      durationMinutes: 60,
+      hourlyRateSnapshot: 160,
+      now: new Date("2026-07-23T10:00:00.000Z"),
+      players: [
+        { name: "Ajinkya", position: 1 },
+        { name: "Rahul", position: 2 }
+      ]
+    });
+
+    expect(store.sessionPlayers.get(result.sessionId)).toEqual([
+      { name: "Ajinkya", position: 1 },
+      { name: "Rahul", position: 2 }
+    ]);
+  });
+
   it("rejects an extension that overlaps a future confirmed booking", async () => {
     const { service } = createSessionServiceForTests();
 

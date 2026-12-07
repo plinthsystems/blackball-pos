@@ -4,6 +4,7 @@ import type { ConflictRecord, SessionRecord, TableRecord, TransactionClient } fr
 export type InMemoryStore = {
   tables: Map<string, TableRecord>;
   sessions: Map<string, SessionRecord>;
+  sessionPlayers: Map<string, Array<{ name: string; position: 1 | 2 }>>;
   sessionPauses: Array<{ id: string; sessionId: string; pausedAt: Date; resumedAt: Date | null }>;
   conflicts: Map<string, ConflictRecord[]>;
   auditLogs: Array<{ action: string; entityId: string }>;
@@ -36,6 +37,7 @@ export function createStore(): InMemoryStore {
   return {
     tables,
     sessions,
+    sessionPlayers: new Map(),
     sessionPauses: [],
     conflicts: new Map([
       [
@@ -93,6 +95,7 @@ export function createHarnessRepositories(store: InMemoryStore) {
         plannedEndAt: Date;
         ps5MemberCount?: number | null;
         hourlyRateSnapshot: number;
+        players?: Array<{ name: string; position: 1 | 2 }>;
       }) {
         const sessionId = `session_${store.sessions.size + 1}`;
         store.sessions.set(sessionId, {
@@ -105,6 +108,7 @@ export function createHarnessRepositories(store: InMemoryStore) {
           ps5MemberCount: input.ps5MemberCount ?? null,
           hourlyRateSnapshot: input.hourlyRateSnapshot
         });
+        store.sessionPlayers.set(sessionId, input.players ?? []);
         return { sessionId };
       },
       async findActiveByTable({ tableId }: { tableId: string }) {

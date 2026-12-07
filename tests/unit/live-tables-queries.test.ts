@@ -114,11 +114,21 @@ describe("getLiveTableBoard", () => {
             ps5MemberCount: null,
             customer: { name: "Alice" },
             assignedEmployee: { name: "Ram" },
+            players: [
+              { id: "p1", name: "Ajinkya", position: 1 },
+              { id: "p2", name: "Rahul", position: 2 }
+            ],
             bills: [
               {
                 id: "b1",
                 label: "Bill 1",
                 openedAt: new Date("2026-08-17T10:00:00.000Z"),
+                closedAt: null,
+                status: "OPEN",
+                frameNumber: 2,
+                loserPlayerId: null,
+                loserPlayer: null,
+                totalAmountSnapshot: 0,
                 items: [
                   {
                     id: "bi1",
@@ -129,6 +139,18 @@ describe("getLiveTableBoard", () => {
                     lineTotalAmount: 60
                   }
                 ]
+              },
+              {
+                id: "b0",
+                label: "Bill 1",
+                openedAt: new Date("2026-08-17T09:00:00.000Z"),
+                closedAt: new Date("2026-08-17T09:30:00.000Z"),
+                status: "CLOSED",
+                frameNumber: 1,
+                loserPlayerId: "p2",
+                loserPlayer: { name: "Rahul" },
+                totalAmountSnapshot: 360,
+                items: []
               }
             ]
           }
@@ -157,6 +179,15 @@ describe("getLiveTableBoard", () => {
       hourlyRateSnapshot: 350,
       billEstimate: 700,
       assignedStaffName: "Ram",
+      players: [
+        { id: "p1", name: "Ajinkya", position: 1 },
+        { id: "p2", name: "Rahul", position: 2 }
+      ],
+      playerTotals: [
+        { playerId: "p1", name: "Ajinkya", lostFrames: 0, dueAmount: 0 },
+        { playerId: "p2", name: "Rahul", lostFrames: 1, dueAmount: 360 }
+      ],
+      currentFrameNumber: 2,
       billSummary: {
         tableAmount: 700,
         categoryTotals: { FOOD: 60, CIGARETTES: 0, BEVERAGES: 0 },
@@ -167,6 +198,9 @@ describe("getLiveTableBoard", () => {
     expect(card?.currentSession?.currentBill).toMatchObject({
       id: "b1",
       label: "Bill 1",
+      frameNumber: 2,
+      loserPlayerId: null,
+      loserPlayerName: null,
       summary: { tableAmount: 700, itemTotal: 60, grandTotal: 760 },
       items: [
         { id: "bi1", name: "Chai", category: "FOOD", quantity: 2, unitPriceAmount: 30, lineTotalAmount: 60 }

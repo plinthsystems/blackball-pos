@@ -9,6 +9,7 @@ export type CreateSessionInput = {
   customerId?: string | null;
   assignedEmployeeId?: string | null;
   ps5MemberCount?: number | null;
+  players?: Array<{ name: string; position: 1 | 2 }>;
   hourlyRateSnapshot: number;
   startedAt: Date;
   plannedEndAt: Date;
@@ -58,6 +59,16 @@ export const prismaSessionRepository: SessionRepository = {
       },
       select: { id: true }
     });
+
+    if (input.players && input.players.length > 0) {
+      await client.sessionPlayer.createMany({
+        data: input.players.map((player) => ({
+          sessionId: session.id,
+          name: player.name,
+          position: player.position
+        }))
+      });
+    }
 
     return { sessionId: session.id };
   },

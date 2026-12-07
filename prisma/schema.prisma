@@ -396,8 +396,22 @@ model Session {
   invoices                Invoice[]
   items                   SessionItem[]
   bills                   Bill[]
+  players                 SessionPlayer[]
 
   @@index([businessId, tableId, status, startedAt, plannedEndAt])
+}
+
+model SessionPlayer {
+  id          String   @id @default(cuid())
+  sessionId   String
+  name        String
+  position    Int
+  createdAt   DateTime @default(now())
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  lostBills   Bill[]   @relation("BillLoser")
+
+  @@unique([sessionId, position])
+  @@index([sessionId])
 }
 
 model Product {
@@ -435,15 +449,19 @@ model Bill {
   tableAmountSnapshot     Decimal           @default(0) @db.Decimal(12, 2)
   itemTotalAmountSnapshot Decimal           @default(0) @db.Decimal(12, 2)
   totalAmountSnapshot     Decimal           @default(0) @db.Decimal(12, 2)
+  frameNumber             Int?
+  loserPlayerId           String?
   createdAt               DateTime          @default(now())
   updatedAt               DateTime          @updatedAt
   business                Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
   session                 Session?          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  loserPlayer             SessionPlayer?   @relation("BillLoser", fields: [loserPlayerId], references: [id], onDelete: SetNull)
   items                   BillItem[]
   payments                BillPayment[]
 
   @@index([businessId, status, kind, openedAt])
   @@index([businessId, sessionId, status])
+  @@index([sessionId, frameNumber])
 }
 
 model BillPayment {

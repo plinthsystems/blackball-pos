@@ -19,6 +19,7 @@ import {
   addBillItemSchema,
   closeCounterBillSchema,
   closeBillAndContinueSessionSchema,
+  closeFrameSchema,
   recordBillPaymentSchema,
   endSessionSchema,
   extendSessionSchema,
@@ -73,7 +74,18 @@ export async function startWalkInSessionAction(input: unknown): Promise<ActionRe
     if (!table) {
       throw new DomainError("TABLE_NOT_AVAILABLE", "This table is not available for a new session.");
     }
+    if (table.gameType !== "PS5" && (!parsed.playerOneName || !parsed.playerTwoName)) {
+      throw new DomainError("PLAYERS_REQUIRED", "Enter both player names before starting this match.");
+    }
     const ps5MemberCount = table.gameType === "PS5" ? parsed.ps5MemberCount ?? 1 : null;
+    const players = table.gameType === "PS5"
+      ? undefined
+      : parsed.playerOneName && parsed.playerTwoName
+        ? [
+            { name: parsed.playerOneName, position: 1 as const },
+            { name: parsed.playerTwoName, position: 2 as const }
+          ]
+        : undefined;
     const pricingGroup = table.gameType === "PS5" ? ps5PricingGroup(ps5MemberCount ?? 1) : table.pricingGroup;
     const pricing = await prisma.tablePricing.findUnique({
       where: {
@@ -123,6 +135,7 @@ export async function startWalkInSessionAction(input: unknown): Promise<ActionRe
       hourlyRateSnapshot: Number(pricing.priceAmount),
       customerId,
       assignedEmployeeId: parsed.assignedEmployeeId ?? context.employeeId,
+      ...(players ? { players } : {}),
       now: sessionStartedAt
     });
 
@@ -133,7 +146,8 @@ export async function startWalkInSessionAction(input: unknown): Promise<ActionRe
         kind: "SESSION",
         status: "OPEN",
         label: "Bill 1",
-        openedAt: sessionStartedAt
+        openedAt: sessionStartedAt,
+        ...(players ? { frameNumber: 1 } : {})
       }
     });
 
@@ -264,9 +278,9 @@ export async function addBillItemAction(input: unknown): Promise<ActionResult> {
           where: {
             id: parsed.billId,
             businessId: context.businessId,
-            status: "OPEN"
+            status: { in: ["OPEN", "CLOSED"] }
           },
-          select: { id: true }
+          select: { id: true, status: true, paymentStatus: true, tableAmountSnapshot: true }
         }),
         tx.product.findFirst({
           where: {
@@ -280,6 +294,9 @@ export async function addBillItemAction(input: unknown): Promise<ActionResult> {
 
       if (!bill || !product) {
         throw new DomainError("SESSION_NOT_ACTIVE", "Open bill or product was not found.");
+      }
+      if (bill.status === "CLOSED" && bill.paymentStatus === "PAID") {
+        throw new DomainError("BILL_NOT_DUE", "Paid bills cannot be edited.");
       }
 
       const unitPrice = Number(product.priceAmount);
@@ -307,9 +324,13 @@ export async function addBillItemAction(input: unknown): Promise<ActionResult> {
           lineTotalAmount: lineTotal
         }
       });
+      if (bill.status === "CLOSED") {
+        await recalculateClosedBillSnapshots(tx, bill.id, Number(bill.tableAmountSnapshot));
+      }
     });
 
     revalidatePath("/live-tables");
+    revalidatePath("/billing");
     return { ok: true, message: "Item added to bill." };
   } catch (error) {
     return actionError(error);
@@ -341,11 +362,14 @@ export async function removeBillItemAction(input: unknown): Promise<ActionResult
     const parsed = removeBillItemSchema.parse(input);
     await prisma.$transaction(async (tx) => {
       const item = await tx.billItem.findFirst({
-        where: { id: parsed.billItemId, businessId: context.businessId, bill: { status: "OPEN" } },
-        select: { id: true, productId: true, quantity: true, bill: { select: { kind: true } } }
+        where: { id: parsed.billItemId, businessId: context.businessId, bill: { status: { in: ["OPEN", "CLOSED"] } } },
+        select: { id: true, productId: true, quantity: true, bill: { select: { id: true, kind: true, status: true, paymentStatus: true, tableAmountSnapshot: true } } }
       });
       if (!item) {
         throw new DomainError("SESSION_NOT_ACTIVE", "Open bill item was not found.");
+      }
+      if (item.bill?.status === "CLOSED" && item.bill.paymentStatus === "PAID") {
+        throw new DomainError("BILL_NOT_DUE", "Paid bills cannot be edited.");
       }
 
       if (item.productId) {
@@ -361,9 +385,13 @@ export async function removeBillItemAction(input: unknown): Promise<ActionResult
         }
       }
       await tx.billItem.delete({ where: { id: item.id } });
+      if (item.bill?.status === "CLOSED") {
+        await recalculateClosedBillSnapshots(tx, item.bill.id, Number(item.bill.tableAmountSnapshot));
+      }
     });
     revalidatePath("/live-tables");
     revalidatePath("/settings");
+    revalidatePath("/billing");
     return { ok: true, message: "Item removed from bill." };
   } catch (error) {
     return actionError(error);
@@ -378,11 +406,14 @@ export async function updateBillItemQuantityAction(input: unknown): Promise<Acti
 
     await prisma.$transaction(async (tx) => {
       const item = await tx.billItem.findFirst({
-        where: { id: parsed.billItemId, businessId: context.businessId, bill: { status: "OPEN" } },
-        select: { id: true, productId: true, quantity: true, unitPriceAmount: true }
+        where: { id: parsed.billItemId, businessId: context.businessId, bill: { status: { in: ["OPEN", "CLOSED"] } } },
+        select: { id: true, productId: true, quantity: true, unitPriceAmount: true, bill: { select: { id: true, status: true, paymentStatus: true, tableAmountSnapshot: true } } }
       });
       if (!item) {
-        throw new DomainError("SESSION_NOT_ACTIVE", "Open bill item was not found.");
+        throw new DomainError("SESSION_NOT_ACTIVE", "Bill item was not found.");
+      }
+      if (item.bill?.status === "CLOSED" && item.bill.paymentStatus === "PAID") {
+        throw new DomainError("BILL_NOT_DUE", "Paid bills cannot be edited.");
       }
 
       const quantityDifference = parsed.quantity - item.quantity;
@@ -419,10 +450,14 @@ export async function updateBillItemQuantityAction(input: unknown): Promise<Acti
           lineTotalAmount: Math.round(Number(item.unitPriceAmount) * parsed.quantity * 100) / 100
         }
       });
+      if (item.bill?.status === "CLOSED") {
+        await recalculateClosedBillSnapshots(tx, item.bill.id, Number(item.bill.tableAmountSnapshot));
+      }
     });
 
     revalidatePath("/live-tables");
     revalidatePath("/settings");
+    revalidatePath("/billing");
     return { ok: true, message: "Bill item quantity updated." };
   } catch (error) {
     return actionError(error);
@@ -462,6 +497,87 @@ export async function closeBillAndContinueSessionAction(input: unknown): Promise
 
     revalidatePath("/live-tables");
     return { ok: true, message: "Bill closed. New bill started." };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function closeFrameAction(input: unknown): Promise<ActionResult> {
+  try {
+    const context = await getCurrentEmployeeContext();
+    requirePermission(context, "bills.manage");
+    const parsed = closeFrameSchema.parse(input);
+    const now = new Date();
+    let finalTotal = 0;
+
+    await prisma.$transaction(async (tx) => {
+      const session = await tx.session.findFirst({
+        where: { id: parsed.sessionId, businessId: context.businessId, status: { in: ["ACTIVE", "PAUSED"] } },
+        include: {
+          bills: {
+            where: { status: "OPEN" },
+            orderBy: { openedAt: "desc" },
+            take: 1,
+            include: { items: true }
+          }
+        }
+      });
+      const openBill = session?.bills[0];
+      if (!session || !openBill) {
+        throw new DomainError("SESSION_NOT_ACTIVE", "Open session bill was not found.");
+      }
+
+      const loser = await tx.sessionPlayer.findFirst({
+        where: { id: parsed.loserPlayerId, sessionId: session.id },
+        select: { id: true }
+      });
+      if (!loser) {
+        throw new DomainError("PLAYER_NOT_IN_SESSION", "The selected loser is not part of this session.");
+      }
+
+      finalTotal = await closeBill(
+        tx,
+        context.businessId,
+        openBill,
+        Number(session.hourlyRateSnapshot),
+        now,
+        session.startedAt,
+        parsed.applyFoodDiscount,
+        { frameNumber: openBill.frameNumber ?? 1, loserPlayerId: loser.id }
+      );
+
+      if (parsed.continueSession) {
+        const nextFrameNumber = (openBill.frameNumber ?? 1) + 1;
+        await tx.bill.create({
+          data: {
+            businessId: context.businessId,
+            sessionId: session.id,
+            kind: "SESSION",
+            status: "OPEN",
+            label: `Bill ${nextFrameNumber}`,
+            frameNumber: nextFrameNumber,
+            openedAt: now
+          }
+        });
+      }
+    });
+
+    if (!parsed.continueSession) {
+      await services().sessions.endSession({
+        businessId: context.businessId,
+        employeeId: context.employeeId,
+        sessionId: parsed.sessionId,
+        now
+      });
+    }
+
+    revalidatePath("/live-tables");
+    return {
+      ok: true,
+      message: parsed.continueSession
+        ? "Frame closed. New frame started."
+        : `Frame closed. Match ended at ${formatActionMoney(finalTotal)}.`
+    };
   } catch (error) {
     return actionError(error);
   }
@@ -590,7 +706,8 @@ async function closeBill(
   hourlyRate: number,
   closedAt: Date,
   sessionStartedAt: Date,
-  applyFoodDiscount: boolean
+  applyFoodDiscount: boolean,
+  frame?: { frameNumber: number; loserPlayerId: string }
 ) {
   const foodDiscount = applyFoodDiscount ? calculateFoodMenuDiscount(bill.items) : 0;
   const discountLine = foodDiscount > 0 ? foodMenuDiscountBillItem(businessId, bill.id, foodDiscount) : null;
@@ -628,10 +745,30 @@ async function closeBill(
     data: {
       tableAmountSnapshot: tableAmount,
       itemTotalAmountSnapshot: itemTotal,
-      totalAmountSnapshot: total
+      totalAmountSnapshot: total,
+      ...(frame ? { frameNumber: frame.frameNumber, loserPlayerId: frame.loserPlayerId } : {})
     }
   });
   return total;
+}
+
+async function recalculateClosedBillSnapshots(
+  tx: Prisma.TransactionClient,
+  billId: string,
+  tableAmountSnapshot: number
+) {
+  const items = await tx.billItem.findMany({
+    where: { billId },
+    select: { lineTotalAmount: true }
+  });
+  const itemTotalAmountSnapshot = roundMoney(items.reduce((sum, item) => sum + Number(item.lineTotalAmount), 0));
+  await tx.bill.update({
+    where: { id: billId },
+    data: {
+      itemTotalAmountSnapshot,
+      totalAmountSnapshot: roundMoney(tableAmountSnapshot + itemTotalAmountSnapshot)
+    }
+  });
 }
 
 function ps5PricingGroup(memberCount: number) {

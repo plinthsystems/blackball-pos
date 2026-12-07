@@ -7,6 +7,8 @@ export const startWalkInSessionSchema = z.object({
     required_error: "Choose a duration."
   }),
   ps5MemberCount: z.coerce.number().int().min(1).max(4).optional(),
+  playerOneName: z.string().trim().min(1).max(80).optional().or(z.literal("")),
+  playerTwoName: z.string().trim().min(1).max(80).optional().or(z.literal("")),
   customerName: z.string().trim().min(1).max(120).optional().or(z.literal("")),
   customerPhone: z.string().trim().min(7).max(20).optional().or(z.literal("")),
   assignedEmployeeId: z.string().min(1).optional()
@@ -55,6 +57,13 @@ export const recordBillPaymentSchema = z.object({
 export const closeBillAndContinueSessionSchema = z.object({
   sessionId: z.string().min(1),
   applyFoodDiscount: z.boolean().optional().default(false)
+});
+
+export const closeFrameSchema = z.object({
+  sessionId: z.string().min(1),
+  loserPlayerId: z.string().min(1),
+  applyFoodDiscount: z.boolean().optional().default(false),
+  continueSession: z.boolean()
 });
 
 export const startCounterBillSchema = z.object({
@@ -136,4 +145,5 @@ export type StartWalkInSessionInput = z.infer<typeof startWalkInSessionSchema>;
 export type ExtendSessionInput = z.infer<typeof extendSessionSchema>;
 export type EndSessionInput = z.infer<typeof endSessionSchema>;
 export type AddBillItemInput = z.infer<typeof addBillItemSchema>;
+export type CloseFrameInput = z.infer<typeof closeFrameSchema>;
 export type TableStatusInput = z.infer<typeof tableStatusSchema>;

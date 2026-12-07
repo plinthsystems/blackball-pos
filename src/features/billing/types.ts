@@ -51,6 +51,11 @@ export type BillingRecord = {
   assignedStaffName: string | null;
   customerName: string | null;
   customerPhone: string | null;
+  frameNumber?: number | null;
+  loserPlayerId?: string | null;
+  loserPlayerName?: string | null;
+  players?: { id: string; name: string; position: number }[];
+  playerTotals?: { playerId: string; name: string; lostFrames: number; dueAmount: number }[];
 };
 
 export type BillingFilters = {
@@ -72,4 +77,5 @@ export type BillingPageData = {
   filters: BillingFilters;
   staffOptions: { id: string; name: string }[];
   tables: { id: string; number: string }[];
+  products?: import("@/features/live-tables/types").ProductOption[];
 };
