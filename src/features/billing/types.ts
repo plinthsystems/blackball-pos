@@ -88,6 +88,13 @@ export type BillingRecord = {
   frames?: BillingFrameRecord[];
 };
 
+export type BillingCreditAccount = {
+  name: string;
+  remainingAmount: number;
+  billCount: number;
+  lostFrames: number;
+};
+
 export type BillingFilters = {
   search?: string | null;
   dateFrom?: string | null;
@@ -104,6 +111,7 @@ export type BillingFilters = {
 export type BillingPageData = {
   records: BillingRecord[];
   total: number;
+  creditAccounts: BillingCreditAccount[];
   filters: BillingFilters;
   staffOptions: { id: string; name: string }[];
   tables: { id: string; number: string }[];

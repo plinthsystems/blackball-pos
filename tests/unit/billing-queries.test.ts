@@ -30,7 +30,7 @@ vi.mock("@/server/db/prisma", () => ({
 }));
 
 const { prisma } = await import("@/server/db/prisma");
-const { getBillingPageData } = await import("@/features/billing/queries");
+const { buildBillingCreditAccounts, getBillingPageData } = await import("@/features/billing/queries");
 
 describe("getBillingPageData", () => {
   beforeEach(() => {
@@ -49,6 +49,31 @@ describe("getBillingPageData", () => {
     scope: { organizationId: null, franchiseeId: null, businessIds: ["biz_1"], selectedBusinessId: "biz_1" },
     mustChangePassword: false
   };
+
+  it("aggregates remaining balances by player or customer name", () => {
+    const result = buildBillingCreditAccounts([
+      {
+        playerTotals: [{ name: "Ajinkya", remainingAmount: 300, lostFrames: 2 }],
+        remainingAmount: 300,
+        customerName: null
+      },
+      {
+        playerTotals: [],
+        remainingAmount: 150,
+        customerName: "Ajay"
+      },
+      {
+        playerTotals: [],
+        remainingAmount: 50,
+        customerName: "Ajinkya"
+      }
+    ] as never);
+
+    expect(result).toEqual([
+      { name: "Ajinkya", remainingAmount: 350, billCount: 2, lostFrames: 2 },
+      { name: "Ajay", remainingAmount: 150, billCount: 1, lostFrames: 0 }
+    ]);
+  });
 
   it("returns billing records with full details", async () => {
     mockBillFindMany.mockResolvedValue([
@@ -114,10 +139,25 @@ describe("getBillingPageData", () => {
 
     expect(mockBillFindMany.mock.calls[0]?.[0].where.AND[0].OR).toEqual([
       { label: { contains: "Riya", mode: "insensitive" } },
+      { loserPlayer: { name: { contains: "Riya", mode: "insensitive" } } },
       { session: { is: { customerId: { in: ["customer_riya"] } } } },
       { session: { is: { table: { is: { number: { contains: "Riya", mode: "insensitive" } } } } } },
       { items: { some: { nameSnapshot: { contains: "Riya", mode: "insensitive" } } } }
     ]);
+  });
+
+  it("searches bills by frame loser name", async () => {
+    mockBillFindMany.mockResolvedValue([]);
+    mockBillCount.mockResolvedValue(0);
+    mockEmployeeFindMany.mockResolvedValue([]);
+    mockTableFindMany.mockResolvedValue([]);
+    mockCustomerFindMany.mockResolvedValue([]);
+
+    await getBillingPageData("biz_1", { search: "Ajinkya" }, mockContext);
+
+    expect(mockBillFindMany.mock.calls[0]?.[0].where.AND[0].OR).toContainEqual({
+      loserPlayer: { name: { contains: "Ajinkya", mode: "insensitive" } }
+    });
   });
 
   it("includes live table time in an open session bill using the saved hourly rate", async () => {
