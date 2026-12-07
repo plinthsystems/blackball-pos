@@ -229,7 +229,7 @@ function BillDetails({ record, products }: { record: BillingRecord; products: Pr
             {record.frames.map((frame) => (
               <div key={frame.id} className="flex flex-wrap items-center justify-between gap-3 rounded-material border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs">
                 <span className="font-bold text-white">{frame.frameNumber ? `Frame ${frame.frameNumber}` : "Table bill"}</span>
-                <span className="text-slate-400">{formatDuration(frame.tableDurationSeconds)} · Table {formatMoney(frame.tableAmount)}</span>
+                <span className="text-slate-400">{formatDuration(frame.tableDurationSeconds)}</span>
                 <span className="text-slate-400">Loser: <strong className="text-slate-200">{frame.loserPlayerName ?? "—"}</strong></span>
                 <strong className="text-lime-300">{formatMoney(frame.totalAmount)}</strong>
               </div>

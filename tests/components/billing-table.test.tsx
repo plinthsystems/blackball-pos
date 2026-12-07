@@ -141,6 +141,49 @@ describe("BillingTable", () => {
     expect(screen.getByText("Payment · Ajinkya")).toBeInTheDocument();
   });
 
+  it("shows the frame loser and avoids repeating the table amount", () => {
+    const sessionRecord: BillingRecord = {
+      ...mockRecords[0],
+      id: "session_1",
+      sessionId: "session_1",
+      frameNumber: null,
+      loserPlayerName: null,
+      frames: [{
+        id: "frame_1",
+        frameNumber: 1,
+        openedAt: "2026-01-15T10:00:00.000Z",
+        closedAt: "2026-01-15T10:02:59.000Z",
+        tableDurationSeconds: 179,
+        tableAmount: 9,
+        itemTotal: 0,
+        totalAmount: 9,
+        paymentStatus: "UNPAID",
+        paidAmount: 0,
+        remainingAmount: 9,
+        loserPlayerId: "player_1",
+        loserPlayerName: "Ajinkya",
+        payments: []
+      }],
+      playerTotals: [{
+        playerId: "player_1",
+        name: "Ajinkya",
+        lostFrames: 1,
+        dueAmount: 9,
+        paidAmount: 0,
+        remainingAmount: 9,
+        paymentStatus: "UNPAID",
+        payments: []
+      }]
+    };
+
+    render(<BillingTable records={[sessionRecord]} expandedId="session_1" onToggle={() => {}} />);
+
+    expect(screen.getByText("Loser:")).toBeInTheDocument();
+    expect(screen.getAllByText("Ajinkya").length).toBeGreaterThan(0);
+    expect(screen.getByText("2m 59s")).toBeInTheDocument();
+    expect(screen.queryByText("2m 59s · Table ₹9.00")).not.toBeInTheDocument();
+  });
+
   it("renders empty state when no records", () => {
     render(<BillingTable records={[]} expandedId={null} onToggle={() => {}} />);
 

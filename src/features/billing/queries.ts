@@ -47,6 +47,7 @@ export async function getBillingPageData(
           orderBy: { createdAt: "asc" },
           select: { id: true, method: true, amount: true, createdAt: true }
         },
+        loserPlayer: { select: { name: true } },
         session: {
           select: {
             table: { select: { number: true } },
