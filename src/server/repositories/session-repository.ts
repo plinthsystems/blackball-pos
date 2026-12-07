@@ -9,6 +9,7 @@ export type CreateSessionInput = {
   customerId?: string | null;
   assignedEmployeeId?: string | null;
   ps5MemberCount?: number | null;
+  players?: Array<{ name: string; position: 1 | 2 }>;
   hourlyRateSnapshot: number;
   startedAt: Date;
   plannedEndAt: Date;
@@ -59,6 +60,16 @@ export const prismaSessionRepository: SessionRepository = {
       select: { id: true }
     });
 
+    if (input.players && input.players.length > 0) {
+      await client.sessionPlayer.createMany({
+        data: input.players.map((player) => ({
+          sessionId: session.id,
+          name: player.name,
+          position: player.position
+        }))
+      });
+    }
+
     return { sessionId: session.id };
   },
 
@@ -66,7 +77,7 @@ export const prismaSessionRepository: SessionRepository = {
     const client = tx as typeof prisma;
     const session = await client.session.findFirst({
       where: { businessId, tableId, status: { in: ["ACTIVE", "PAUSED"] } },
-      select: { id: true, businessId: true, tableId: true, status: true, startedAt: true, plannedEndAt: true, ps5MemberCount: true, hourlyRateSnapshot: true }
+      select: { id: true, businessId: true, tableId: true, status: true, startedAt: true, plannedEndAt: true, pausedAt: true, ps5MemberCount: true, hourlyRateSnapshot: true }
     });
     return session ? mapSessionRecord(session) : null;
   },
@@ -75,7 +86,7 @@ export const prismaSessionRepository: SessionRepository = {
     const client = tx as typeof prisma;
     const session = await client.session.findFirst({
       where: { id: sessionId, businessId },
-      select: { id: true, businessId: true, tableId: true, status: true, startedAt: true, plannedEndAt: true, ps5MemberCount: true, hourlyRateSnapshot: true }
+      select: { id: true, businessId: true, tableId: true, status: true, startedAt: true, plannedEndAt: true, pausedAt: true, ps5MemberCount: true, hourlyRateSnapshot: true }
     });
     return session ? mapSessionRecord(session) : null;
   },
@@ -152,6 +163,7 @@ function mapSessionRecord(session: {
   status: SessionStatus;
   startedAt: Date;
   plannedEndAt: Date;
+  pausedAt: Date | null;
   ps5MemberCount: number | null;
   hourlyRateSnapshot: unknown;
 }): SessionRecord {

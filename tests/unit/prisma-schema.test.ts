@@ -13,6 +13,7 @@ describe("Prisma schema", () => {
     expect(schema).toContain("model SessionItem");
     expect(schema).toContain("model Bill");
     expect(schema).toContain("model BillItem");
+    expect(schema).toContain("model SessionPlayer");
     expect(schema).toContain("enum BillKind");
     expect(schema).toContain("enum BillStatus");
     expect(schema).toContain("enum TableStatus");
@@ -54,6 +55,12 @@ describe("Prisma schema", () => {
   it("stores session billing snapshots for member-based PS5 pricing", () => {
     expect(schema).toMatch(/model Session[\s\S]*ps5MemberCount\s+Int\?/);
     expect(schema).toMatch(/model Session[\s\S]*hourlyRateSnapshot\s+Decimal\s+@default\(0\)\s+@db\.Decimal\(12, 2\)/);
+  });
+
+  it("stores frame numbers and the selected losing player on session bills", () => {
+    expect(schema).toMatch(/model Bill[\s\S]*frameNumber\s+Int\?/);
+    expect(schema).toMatch(/model Bill[\s\S]*loserPlayerId\s+String\?/);
+    expect(schema).toMatch(/model SessionPlayer[\s\S]*position\s+Int/);
   });
 
   it("keeps mutable operational records versioned", () => {

@@ -30,7 +30,7 @@ describe("session calculations - edge cases and boundary values", () => {
       expect(result).toBe(3600);
     });
 
-    it("ignores pauses without resumedAt", () => {
+    it("counts an open pause through the end time", () => {
       const result = calculateBillableSeconds({
         startedAt: new Date("2026-07-23T10:00:00.000Z"),
         endedAt: new Date("2026-07-23T12:00:00.000Z"),
@@ -41,7 +41,7 @@ describe("session calculations - edge cases and boundary values", () => {
           }
         ]
       });
-      expect(result).toBe(7200);
+      expect(result).toBe(1800);
     });
 
     it("handles multiple pauses with mixed resumedAt", () => {
@@ -65,10 +65,10 @@ describe("session calculations - edge cases and boundary values", () => {
       });
       // Total: 4 hours = 14400s
       // Pause 1: 15 min = 900s
-      // Pause 2: not resumed = 0s
+      // Pause 2: open through the end = 9000s
       // Pause 3: 20 min = 1200s
-      // Billable: 14400 - 900 - 1200 = 12300
-      expect(result).toBe(12300);
+      // Billable: 14400 - 900 - 9000 - 1200 = 3300
+      expect(result).toBe(3300);
     });
 
     it("handles pause that extends beyond endedAt", () => {
@@ -82,8 +82,8 @@ describe("session calculations - edge cases and boundary values", () => {
           }
         ]
       });
-      // Total: 3600s, Pause: max(0, 5400) = 5400s, Billable: max(0, 3600 - 5400) = 0
-      expect(result).toBe(0);
+      // The pause is clipped to the end time: 1800s, leaving 1800s billable.
+      expect(result).toBe(1800);
     });
 
     it("handles very short session (1 second)", () => {
@@ -251,13 +251,13 @@ describe("session calculations - edge cases and boundary values", () => {
       expect(result).toBe(600);
     });
 
-    it("rounds up to next minute", () => {
+    it("prorates exact elapsed seconds and rounds the final charge up to whole rupees", () => {
       const result = calculateMinuteBasedTableCharge({
         billableSeconds: 61,
         hourlyRate: 600
       });
-      // 61 seconds = ceil(61/60) = 2 minutes = 2 * 600 / 60 = 20
-      expect(result).toBe(20);
+      // 61 seconds at ₹600/hour is ₹10.17, rounded up to ₹11.
+      expect(result).toBe(11);
     });
 
     it("handles negative billable seconds by clamping to 0", () => {
@@ -281,8 +281,8 @@ describe("session calculations - edge cases and boundary values", () => {
         billableSeconds: 45 * 60,
         hourlyRate: 350
       });
-      // 45 minutes * 350 / 60 = 262.5
-      expect(result).toBe(262.5);
+      // 45 minutes * ₹350/hour = ₹262.50, rounded up to ₹263.
+      expect(result).toBe(263);
     });
 
     it("handles rounding to 2 decimal places", () => {
@@ -290,8 +290,8 @@ describe("session calculations - edge cases and boundary values", () => {
         billableSeconds: 7 * 60,
         hourlyRate: 100
       });
-      // 7 * 100 / 60 = 11.666... -> rounded to 11.67
-      expect(result).toBe(11.67);
+      // 7 minutes at ₹100/hour is ₹11.67, rounded up to ₹12.
+      expect(result).toBe(12);
     });
 
     it("handles very large billable seconds", () => {
@@ -308,7 +308,7 @@ describe("session calculations - edge cases and boundary values", () => {
         billableSeconds: 60 * 60,
         hourlyRate: 333.33
       });
-      expect(result).toBe(333.33);
+      expect(result).toBe(334);
     });
   });
 });

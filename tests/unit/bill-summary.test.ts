@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateBillSegmentTableAmount, summarizeBill } from "@/server/domain/bill-summary";
+import { calculateBillSegmentTableAmount, combineBillSummaries, summarizeBill } from "@/server/domain/bill-summary";
 
 describe("summarizeBill", () => {
   it("splits a one-bill session into table and product category totals", () => {
@@ -30,6 +30,35 @@ describe("summarizeBill", () => {
       hourlyRate: 350
     });
 
-    expect(amount).toBe(250.83);
+    expect(amount).toBe(247);
+  });
+
+  it("keeps counter bills free of table time", () => {
+    const summary = summarizeBill({
+      tableAmount: 0,
+      items: [{ category: "CAFE", lineTotalAmount: 80 }]
+    });
+
+    expect(summary.tableAmount).toBe(0);
+    expect(summary.itemTotal).toBe(80);
+    expect(summary.grandTotal).toBe(80);
+  });
+
+  it("combines closed frame bills with the current frame into a match total", () => {
+    const summary = combineBillSummaries([
+      { ...summarizeBill({ tableAmount: 4, items: [] }), tableDurationSeconds: 60 },
+      { ...summarizeBill({ tableAmount: 4, items: [{ category: "BEVERAGES", lineTotalAmount: 5 }] }), tableDurationSeconds: 60 },
+      { ...summarizeBill({ tableAmount: 2, items: [] }), tableDurationSeconds: 30 }
+    ]);
+
+    expect(summary).toEqual({
+      tableAmount: 10,
+      categoryTotals: { FOOD: 0, CIGARETTES: 0, BEVERAGES: 5 },
+      discountAmount: 0,
+      itemSubtotal: 5,
+      itemTotal: 5,
+      grandTotal: 15,
+      tableDurationSeconds: 150
+    });
   });
 });

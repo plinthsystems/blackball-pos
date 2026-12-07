@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
     prisma: {
       clubTable: model(),
       tablePricing: model(),
+      session: model(),
       bill: model(),
       businessSettings: model(),
       business: model(),
@@ -61,6 +62,8 @@ describe("getLiveTableBoard", () => {
     mocks.prisma.clubTable.findMany.mockReset();
     mocks.prisma.tablePricing.findMany.mockReset();
     mocks.prisma.tablePricing.findMany.mockResolvedValue([]);
+    mocks.prisma.session.findMany.mockReset();
+    mocks.prisma.session.findMany.mockResolvedValue([]);
     mocks.prisma.bill.findMany.mockReset();
     mocks.prisma.bill.findMany.mockResolvedValue([]);
     mocks.prisma.businessSettings.findUnique.mockReset();
@@ -86,10 +89,10 @@ describe("getLiveTableBoard", () => {
         orderBy: [{ gameType: "asc" }, { number: "asc" }]
       })
     );
-    expect(mocks.prisma.bill.findMany).toHaveBeenCalledWith(
+    expect(mocks.prisma.session.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { businessId: "biz-1", status: "CLOSED", kind: "SESSION", sessionId: { not: null } },
-        orderBy: { closedAt: "desc" },
+        where: { businessId: "biz-1", status: "COMPLETED" },
+        orderBy: { actualEndAt: "desc" },
         take: 25
       })
     );
@@ -114,11 +117,21 @@ describe("getLiveTableBoard", () => {
             ps5MemberCount: null,
             customer: { name: "Alice" },
             assignedEmployee: { name: "Ram" },
+            players: [
+              { id: "p1", name: "Ajinkya", position: 1 },
+              { id: "p2", name: "Rahul", position: 2 }
+            ],
             bills: [
               {
                 id: "b1",
                 label: "Bill 1",
                 openedAt: new Date("2026-08-17T10:00:00.000Z"),
+                closedAt: null,
+                status: "OPEN",
+                frameNumber: 2,
+                loserPlayerId: null,
+                loserPlayer: null,
+                totalAmountSnapshot: 0,
                 items: [
                   {
                     id: "bi1",
@@ -129,6 +142,20 @@ describe("getLiveTableBoard", () => {
                     lineTotalAmount: 60
                   }
                 ]
+              },
+              {
+                id: "b0",
+                label: "Bill 1",
+                openedAt: new Date("2026-08-17T09:00:00.000Z"),
+                closedAt: new Date("2026-08-17T09:30:00.000Z"),
+                status: "CLOSED",
+                frameNumber: 1,
+                loserPlayerId: "p2",
+                loserPlayer: { name: "Rahul" },
+                tableAmountSnapshot: 360,
+                itemTotalAmountSnapshot: 0,
+                totalAmountSnapshot: 360,
+                items: []
               }
             ]
           }
@@ -157,16 +184,33 @@ describe("getLiveTableBoard", () => {
       hourlyRateSnapshot: 350,
       billEstimate: 700,
       assignedStaffName: "Ram",
+      players: [
+        { id: "p1", name: "Ajinkya", position: 1 },
+        { id: "p2", name: "Rahul", position: 2 }
+      ],
+      playerTotals: [
+        { playerId: "p1", name: "Ajinkya", lostFrames: 0, dueAmount: 0 },
+        { playerId: "p2", name: "Rahul", lostFrames: 1, dueAmount: 360 }
+      ],
+      currentFrameNumber: 2,
       billSummary: {
         tableAmount: 700,
         categoryTotals: { FOOD: 60, CIGARETTES: 0, BEVERAGES: 0 },
         itemTotal: 60,
         grandTotal: 760
+      },
+      sessionSummary: {
+        tableAmount: 1060,
+        itemTotal: 60,
+        grandTotal: 1120
       }
     });
     expect(card?.currentSession?.currentBill).toMatchObject({
       id: "b1",
       label: "Bill 1",
+      frameNumber: 2,
+      loserPlayerId: null,
+      loserPlayerName: null,
       summary: { tableAmount: 700, itemTotal: 60, grandTotal: 760 },
       items: [
         { id: "bi1", name: "Chai", category: "FOOD", quantity: 2, unitPriceAmount: 30, lineTotalAmount: 60 }
@@ -206,26 +250,26 @@ describe("getLiveTableBoard", () => {
         sessions: []
       }
     ]);
-    mocks.prisma.bill.findMany.mockResolvedValue([
+    mocks.prisma.session.findMany.mockResolvedValue([
       {
-        id: "cb1",
-        label: null,
-        openedAt: new Date("2026-08-17T11:00:00.000Z"),
-        closedAt: new Date("2026-08-17T11:30:00.000Z"),
-        tableAmountSnapshot: 350,
-        itemTotalAmountSnapshot: 60,
-        totalAmountSnapshot: 410,
-        session: { tableId: "t2" },
-        items: [
-          {
+        id: "s1",
+        tableId: "t2",
+        actualEndAt: new Date("2026-08-17T11:30:00.000Z"),
+        bills: [{
+          label: null,
+          openedAt: new Date("2026-08-17T11:00:00.000Z"),
+          closedAt: new Date("2026-08-17T11:30:00.000Z"),
+          tableAmountSnapshot: 350,
+          itemTotalAmountSnapshot: 60,
+          items: [{
             id: "cbi1",
             nameSnapshot: "Fries",
             category: "FOOD",
             quantity: 1,
             unitPriceAmount: 60,
             lineTotalAmount: 60
-          }
-        ]
+          }]
+        }]
       }
     ]);
     mocks.prisma.booking.findMany.mockResolvedValue([
@@ -242,23 +286,82 @@ describe("getLiveTableBoard", () => {
 
     const card = board[0];
     expect(card?.recentBill).toMatchObject({
-      id: "cb1",
+      id: "recent-t2",
       label: "Bill",
       openedAt: "2026-08-17T11:00:00.000Z",
       closedAt: "2026-08-17T11:30:00.000Z",
       summary: {
         tableAmount: 350,
         categoryTotals: { FOOD: 60, CIGARETTES: 0, BEVERAGES: 0 },
+        discountAmount: 0,
         itemTotal: 60,
         grandTotal: 410
       },
-      items: [{ id: "cbi1", name: "Fries", quantity: 1, lineTotalAmount: 60 }]
+      items: []
     });
     expect(card?.upcomingBooking).toEqual({
       startsAt: "2026-08-17T13:00:00.000Z",
       endsAt: "2026-08-17T14:00:00.000Z",
       status: "CONFIRMED",
       customerName: "Bob"
+    });
+  });
+
+  it("shows the full last session total across all closed frames", async () => {
+    mocks.prisma.clubTable.findMany.mockResolvedValue([
+      {
+        id: "t2",
+        number: "Pool 1",
+        gameType: "POOL",
+        pricingGroup: "standard",
+        status: "AVAILABLE",
+        sessions: []
+      }
+    ]);
+    mocks.prisma.session.findMany.mockResolvedValue([
+      {
+        id: "s2",
+        tableId: "t2",
+        startedAt: new Date("2026-08-17T10:00:00.000Z"),
+        actualEndAt: new Date("2026-08-17T10:02:00.000Z"),
+        bills: [
+          {
+            id: "frame-1",
+            label: "Bill 1",
+            openedAt: new Date("2026-08-17T10:00:00.000Z"),
+            closedAt: new Date("2026-08-17T10:01:00.000Z"),
+            frameNumber: 1,
+            loserPlayerId: "p1",
+            loserPlayer: { name: "Ajinkya" },
+            tableAmountSnapshot: 4,
+            itemTotalAmountSnapshot: 0,
+            totalAmountSnapshot: 4,
+            items: []
+          },
+          {
+            id: "frame-2",
+            label: "Bill 2",
+            openedAt: new Date("2026-08-17T10:01:00.000Z"),
+            closedAt: new Date("2026-08-17T10:02:00.000Z"),
+            frameNumber: 2,
+            loserPlayerId: "p2",
+            loserPlayer: { name: "Ajay" },
+            tableAmountSnapshot: 4,
+            itemTotalAmountSnapshot: 0,
+            totalAmountSnapshot: 4,
+            items: []
+          }
+        ]
+      }
+    ]);
+
+    const board = await getLiveTableBoard("biz-1");
+
+    expect(board[0]?.recentBill).toMatchObject({
+      id: "recent-t2",
+      summary: { tableAmount: 8, itemTotal: 0, grandTotal: 8 },
+      openedAt: "2026-08-17T10:00:00.000Z",
+      closedAt: "2026-08-17T10:02:00.000Z"
     });
   });
 });
@@ -306,6 +409,8 @@ describe("getOpenCounterBills", () => {
         summary: {
           tableAmount: 0,
           categoryTotals: { FOOD: 110, CIGARETTES: 0, BEVERAGES: 20 },
+          discountAmount: 0,
+          itemSubtotal: 130,
           itemTotal: 130,
           grandTotal: 130
         },
@@ -318,7 +423,15 @@ describe("getOpenCounterBills", () => {
     expect(mocks.prisma.bill.findMany).toHaveBeenCalledWith({
       where: { businessId: "biz-1", kind: "COUNTER", status: "OPEN" },
       orderBy: { openedAt: "desc" },
-      include: { items: { orderBy: { createdAt: "asc" } } }
+      select: {
+        id: true,
+        label: true,
+        openedAt: true,
+        items: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, nameSnapshot: true, category: true, quantity: true, unitPriceAmount: true, lineTotalAmount: true }
+        }
+      }
     });
   });
 
@@ -338,19 +451,31 @@ describe("getProductOptions", () => {
 
   it("maps active products ordered by category then name", async () => {
     mocks.prisma.product.findMany.mockResolvedValue([
-      { id: "p1", name: "Cold Coffee", category: "BEVERAGES", priceAmount: "120" },
-      { id: "p2", name: "Fries", category: "FOOD", priceAmount: 110 }
+      { id: "p1", name: "Cold Coffee", category: "BEVERAGES", priceAmount: "120", trackInventory: true, stockOnHand: 8, stockUnit: "bottles", unitsPerPack: 1 },
+      { id: "p3", name: "Hot Chocolate", category: "BEVERAGES", priceAmount: "140", trackInventory: true, stockOnHand: 8, stockUnit: "servings", unitsPerPack: 1 },
+      { id: "p2", name: "Fries", category: "FOOD", priceAmount: 110, trackInventory: false, stockOnHand: 12, stockUnit: "portions", unitsPerPack: 1 }
     ]);
 
     const options = await getProductOptions("biz-1");
 
     expect(options).toEqual([
-      { id: "p1", name: "Cold Coffee", category: "BEVERAGES", priceAmount: 120 },
-      { id: "p2", name: "Fries", category: "FOOD", priceAmount: 110 }
+      { id: "p1", name: "Cold Coffee", category: "BEVERAGES", priceAmount: 120, trackInventory: true, stockOnHand: 8, stockUnit: "bottles", unitsPerPack: 1 },
+      { id: "p3", name: "Hot Chocolate", category: "BEVERAGES", priceAmount: 140, trackInventory: false, stockOnHand: 8, stockUnit: "servings", unitsPerPack: 1 },
+      { id: "p2", name: "Fries", category: "FOOD", priceAmount: 110, trackInventory: false, stockOnHand: 12, stockUnit: "portions", unitsPerPack: 1 }
     ]);
     expect(mocks.prisma.product.findMany).toHaveBeenCalledWith({
       where: { businessId: "biz-1", active: true },
-      orderBy: [{ category: "asc" }, { name: "asc" }]
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        category: true,
+        priceAmount: true,
+        trackInventory: true,
+        stockOnHand: true,
+        stockUnit: true,
+        unitsPerPack: true
+      }
     });
   });
 
