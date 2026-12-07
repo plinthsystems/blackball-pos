@@ -6,7 +6,7 @@ import { getUpcomingBookingBadges } from "@/features/booking/queries";
 import type { BillLineItem, CounterBillData, LiveBillData, LiveTableCardData, ProductOption } from "./types";
 
 export async function getLiveTableBoard(businessId: string): Promise<LiveTableCardData[]> {
-  const [tables, pricingRules, bookingBadges, recentBills] = await Promise.all([
+  const [tables, pricingRules, bookingBadges, recentSessions] = await Promise.all([
     prisma.clubTable.findMany({
       where: { businessId, active: true },
       orderBy: [{ gameType: "asc" }, { number: "asc" }],
@@ -63,46 +63,55 @@ export async function getLiveTableBoard(businessId: string): Promise<LiveTableCa
     }),
     prisma.tablePricing.findMany({ where: { businessId, durationMinutes: 60 } }),
     getUpcomingBookingBadges(businessId),
-    prisma.bill.findMany({
-      where: { businessId, status: "CLOSED", kind: "SESSION", sessionId: { not: null } },
-      orderBy: { closedAt: "desc" },
+    prisma.session.findMany({
+      where: { businessId, status: "COMPLETED" },
+      orderBy: { actualEndAt: "desc" },
+      take: 25,
       select: {
-        label: true,
-        openedAt: true,
-        closedAt: true,
-        tableAmountSnapshot: true,
-        itemTotalAmountSnapshot: true,
-        totalAmountSnapshot: true,
-        frameNumber: true,
-        loserPlayerId: true,
-        loserPlayer: { select: { name: true } },
-        session: { select: { tableId: true } }
-      },
-      take: 25
+        id: true,
+        tableId: true,
+        actualEndAt: true,
+        bills: {
+          where: { status: "CLOSED", kind: "SESSION" },
+          orderBy: { openedAt: "asc" },
+          select: {
+            label: true,
+            openedAt: true,
+            closedAt: true,
+            tableAmountSnapshot: true,
+            itemTotalAmountSnapshot: true,
+            items: {
+              orderBy: { createdAt: "asc" },
+              select: { id: true, nameSnapshot: true, category: true, quantity: true, unitPriceAmount: true, lineTotalAmount: true }
+            }
+          }
+        }
+      }
     })
   ]);
   const recentBillByTableId = new Map<string, LiveBillData>();
-  for (const bill of recentBills) {
-    const tableId = bill.session?.tableId;
-    if (tableId && !recentBillByTableId.has(tableId)) {
-      recentBillByTableId.set(tableId, {
-        id: `recent-${tableId}`,
-        label: bill.label ?? "Bill",
-        openedAt: bill.openedAt.toISOString(),
-        closedAt: bill.closedAt?.toISOString() ?? null,
-        frameNumber: bill.frameNumber,
-        loserPlayerId: bill.loserPlayerId,
-        loserPlayerName: bill.loserPlayer?.name ?? null,
-        summary: {
-          tableAmount: Number(bill.tableAmountSnapshot),
-          categoryTotals: { FOOD: 0, CIGARETTES: 0, BEVERAGES: 0 },
-          discountAmount: 0,
-          itemTotal: Number(bill.itemTotalAmountSnapshot),
-          grandTotal: Number(bill.totalAmountSnapshot)
-        },
-        items: []
-      });
-    }
+  for (const session of recentSessions) {
+    if (recentBillByTableId.has(session.tableId) || session.bills.length === 0) continue;
+    const firstBill = session.bills[0];
+    const lastBill = session.bills[session.bills.length - 1];
+    const summary = combineBillSummaries(session.bills.map((bill) => ({
+      ...summarizeBill({
+        tableAmount: Number(bill.tableAmountSnapshot),
+        items: bill.items.map((item) => ({ category: item.category, lineTotalAmount: Number(item.lineTotalAmount) }))
+      }),
+      tableDurationSeconds: 0
+    })));
+    recentBillByTableId.set(session.tableId, {
+      id: `recent-${session.tableId}`,
+      label: lastBill.label ?? "Bill",
+      openedAt: firstBill.openedAt.toISOString(),
+      closedAt: lastBill.closedAt?.toISOString() ?? session.actualEndAt?.toISOString() ?? null,
+      frameNumber: null,
+      loserPlayerId: null,
+      loserPlayerName: null,
+      summary,
+      items: []
+    });
   }
 
   const hourlyRateByTableType = new Map(

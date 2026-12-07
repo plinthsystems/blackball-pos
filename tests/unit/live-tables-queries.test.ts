@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
     prisma: {
       clubTable: model(),
       tablePricing: model(),
+      session: model(),
       bill: model(),
       businessSettings: model(),
       business: model(),
@@ -61,6 +62,8 @@ describe("getLiveTableBoard", () => {
     mocks.prisma.clubTable.findMany.mockReset();
     mocks.prisma.tablePricing.findMany.mockReset();
     mocks.prisma.tablePricing.findMany.mockResolvedValue([]);
+    mocks.prisma.session.findMany.mockReset();
+    mocks.prisma.session.findMany.mockResolvedValue([]);
     mocks.prisma.bill.findMany.mockReset();
     mocks.prisma.bill.findMany.mockResolvedValue([]);
     mocks.prisma.businessSettings.findUnique.mockReset();
@@ -86,10 +89,10 @@ describe("getLiveTableBoard", () => {
         orderBy: [{ gameType: "asc" }, { number: "asc" }]
       })
     );
-    expect(mocks.prisma.bill.findMany).toHaveBeenCalledWith(
+    expect(mocks.prisma.session.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { businessId: "biz-1", status: "CLOSED", kind: "SESSION", sessionId: { not: null } },
-        orderBy: { closedAt: "desc" },
+        where: { businessId: "biz-1", status: "COMPLETED" },
+        orderBy: { actualEndAt: "desc" },
         take: 25
       })
     );
@@ -247,26 +250,26 @@ describe("getLiveTableBoard", () => {
         sessions: []
       }
     ]);
-    mocks.prisma.bill.findMany.mockResolvedValue([
+    mocks.prisma.session.findMany.mockResolvedValue([
       {
-        id: "cb1",
-        label: null,
-        openedAt: new Date("2026-08-17T11:00:00.000Z"),
-        closedAt: new Date("2026-08-17T11:30:00.000Z"),
-        tableAmountSnapshot: 350,
-        itemTotalAmountSnapshot: 60,
-        totalAmountSnapshot: 410,
-        session: { tableId: "t2" },
-        items: [
-          {
+        id: "s1",
+        tableId: "t2",
+        actualEndAt: new Date("2026-08-17T11:30:00.000Z"),
+        bills: [{
+          label: null,
+          openedAt: new Date("2026-08-17T11:00:00.000Z"),
+          closedAt: new Date("2026-08-17T11:30:00.000Z"),
+          tableAmountSnapshot: 350,
+          itemTotalAmountSnapshot: 60,
+          items: [{
             id: "cbi1",
             nameSnapshot: "Fries",
             category: "FOOD",
             quantity: 1,
             unitPriceAmount: 60,
             lineTotalAmount: 60
-          }
-        ]
+          }]
+        }]
       }
     ]);
     mocks.prisma.booking.findMany.mockResolvedValue([
@@ -289,7 +292,7 @@ describe("getLiveTableBoard", () => {
       closedAt: "2026-08-17T11:30:00.000Z",
       summary: {
         tableAmount: 350,
-        categoryTotals: { FOOD: 0, CIGARETTES: 0, BEVERAGES: 0 },
+        categoryTotals: { FOOD: 60, CIGARETTES: 0, BEVERAGES: 0 },
         discountAmount: 0,
         itemTotal: 60,
         grandTotal: 410
@@ -301,6 +304,64 @@ describe("getLiveTableBoard", () => {
       endsAt: "2026-08-17T14:00:00.000Z",
       status: "CONFIRMED",
       customerName: "Bob"
+    });
+  });
+
+  it("shows the full last session total across all closed frames", async () => {
+    mocks.prisma.clubTable.findMany.mockResolvedValue([
+      {
+        id: "t2",
+        number: "Pool 1",
+        gameType: "POOL",
+        pricingGroup: "standard",
+        status: "AVAILABLE",
+        sessions: []
+      }
+    ]);
+    mocks.prisma.session.findMany.mockResolvedValue([
+      {
+        id: "s2",
+        tableId: "t2",
+        startedAt: new Date("2026-08-17T10:00:00.000Z"),
+        actualEndAt: new Date("2026-08-17T10:02:00.000Z"),
+        bills: [
+          {
+            id: "frame-1",
+            label: "Bill 1",
+            openedAt: new Date("2026-08-17T10:00:00.000Z"),
+            closedAt: new Date("2026-08-17T10:01:00.000Z"),
+            frameNumber: 1,
+            loserPlayerId: "p1",
+            loserPlayer: { name: "Ajinkya" },
+            tableAmountSnapshot: 4,
+            itemTotalAmountSnapshot: 0,
+            totalAmountSnapshot: 4,
+            items: []
+          },
+          {
+            id: "frame-2",
+            label: "Bill 2",
+            openedAt: new Date("2026-08-17T10:01:00.000Z"),
+            closedAt: new Date("2026-08-17T10:02:00.000Z"),
+            frameNumber: 2,
+            loserPlayerId: "p2",
+            loserPlayer: { name: "Ajay" },
+            tableAmountSnapshot: 4,
+            itemTotalAmountSnapshot: 0,
+            totalAmountSnapshot: 4,
+            items: []
+          }
+        ]
+      }
+    ]);
+
+    const board = await getLiveTableBoard("biz-1");
+
+    expect(board[0]?.recentBill).toMatchObject({
+      id: "recent-t2",
+      summary: { tableAmount: 8, itemTotal: 0, grandTotal: 8 },
+      openedAt: "2026-08-17T10:00:00.000Z",
+      closedAt: "2026-08-17T10:02:00.000Z"
     });
   });
 });
