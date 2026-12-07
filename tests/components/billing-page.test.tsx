@@ -15,7 +15,6 @@ describe("BillingPage", () => {
         data={{
           records: [],
           total: 0,
-          creditAccounts: [],
           filters: {},
           staffOptions: [],
           tables: []
@@ -28,25 +27,5 @@ describe("BillingPage", () => {
     expect(screen.getByText("No bills found")).toBeInTheDocument();
     expect(screen.getByText("Try a different date range or bill type.")).toBeInTheDocument();
     expect(screen.queryByText("The Nine Snooker & Cafe")).not.toBeInTheDocument();
-  });
-
-  it("shows the remaining due balance by person", () => {
-    render(
-      <BillingPage
-        data={{
-          records: [],
-          total: 0,
-          creditAccounts: [{ name: "Ajinkya", remainingAmount: 350, billCount: 2, lostFrames: 2 }],
-          filters: {},
-          staffOptions: [],
-          tables: []
-        }}
-      />
-    );
-
-    expect(screen.getByRole("heading", { name: "Due by person" })).toBeInTheDocument();
-    expect(screen.getByText("Ajinkya")).toBeInTheDocument();
-    expect(screen.getByText("₹350.00")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /view dues for ajinkya/i })).toHaveAttribute("href", "/billing?kind=DUE&q=Ajinkya");
   });
 });

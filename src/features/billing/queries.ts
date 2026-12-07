@@ -2,7 +2,6 @@ import { prisma } from "@/server/db/prisma";
 import type {
   BillingFilters,
   BillingPageData,
-  BillingCreditAccount,
   BillingRecord,
   BillingFrameRecord,
   BillingStatus,
@@ -15,40 +14,6 @@ import { addDaysToDateKey, storeDateStart, STORE_TIME_ZONE } from "@/lib/time";
 import { getRecordedFoodMenuDiscount, isFoodMenuDiscountItem } from "@/server/domain/food-discount";
 import { calculateBillableSeconds } from "@/server/domain/session-calculations";
 import { getProductOptions } from "@/features/live-tables/queries";
-
-export function buildBillingCreditAccounts(records: BillingRecord[]): BillingCreditAccount[] {
-  const accounts = new Map<string, BillingCreditAccount>();
-
-  function add(name: string | null | undefined, amount: number, billCount: number, lostFrames: number) {
-    if (amount <= 0) return;
-    const accountName = name?.trim() || "Unassigned";
-    const existing = accounts.get(accountName) ?? { name: accountName, remainingAmount: 0, billCount: 0, lostFrames: 0 };
-    accounts.set(accountName, {
-      name: accountName,
-      remainingAmount: roundMoney(existing.remainingAmount + amount),
-      billCount: existing.billCount + billCount,
-      lostFrames: existing.lostFrames + lostFrames
-    });
-  }
-
-  for (const record of records) {
-    const playerTotals = (record.playerTotals ?? []).filter((player) => player.remainingAmount > 0);
-    if (playerTotals.length > 0) {
-      for (const player of playerTotals) {
-        add(player.name, player.remainingAmount, 1, player.lostFrames);
-      }
-
-      const assignedAmount = roundMoney(playerTotals.reduce((sum, player) => sum + player.remainingAmount, 0));
-      const unassignedAmount = roundMoney(Math.max(0, (record.remainingAmount ?? 0) - assignedAmount));
-      add(record.customerName, unassignedAmount, 1, 0);
-      continue;
-    }
-
-    add(record.customerName, record.remainingAmount ?? 0, 1, 0);
-  }
-
-  return Array.from(accounts.values()).sort((a, b) => b.remainingAmount - a.remainingAmount || a.name.localeCompare(b.name));
-}
 
 export async function getBillingPageData(
   businessId: string,
@@ -120,7 +85,6 @@ export async function getBillingPageData(
   return {
     records,
     total: groupedRecords.length,
-    creditAccounts: buildBillingCreditAccounts(groupedRecords),
     filters,
     staffOptions: [],
     tables: [],
@@ -186,7 +150,6 @@ async function buildWhereClause(
     where.AND = [{
       OR: [
         { label: contains },
-        { loserPlayer: { name: contains } },
         ...(matchingCustomers.length > 0
           ? [{ session: { is: { customerId: { in: matchingCustomers.map((customer) => customer.id) } } } }]
           : []),

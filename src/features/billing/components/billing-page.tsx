@@ -5,7 +5,6 @@ import { useState, useTransition } from "react";
 import { useSearchParams, usePathname } from "next/navigation";
 import { BillingFilters } from "./billing-filters";
 import { BillingTable } from "./billing-table";
-import { BillingCreditSummary } from "./billing-credit-summary";
 import type { BillingPageData } from "../types";
 
 export function BillingPage({ data }: { data: BillingPageData }) {
@@ -32,7 +31,6 @@ export function BillingPage({ data }: { data: BillingPageData }) {
         </div>
       </div>
       <BillingFilters />
-      <BillingCreditSummary accounts={data.creditAccounts} />
 
       <BillingTable records={data.records} products={data.products ?? []} expandedId={expandedId} onToggle={toggle} />
 
